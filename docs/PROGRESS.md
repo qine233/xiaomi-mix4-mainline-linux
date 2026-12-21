@@ -383,6 +383,3 @@
   - **4/4 协处理器全部 `running`**：`adsp`、`modem`、`slpi`、`cdsp`。
   - **SLPI 传感器冷启动即用**：`monitor-sensor` 自动上报加速度计朝向（`left-up` / `tilted-up`）、环境光（`65 Lux`）与指南针（`74.4°`）。
   - **网络 / 音频 / 外设**：WiFi `wlp1s0` 与 5G `qmapmux0.0`（IPv4+IPv6）冷启动自动就绪；`TERT_MI2S_RX Audio Mixer MultiMedia1` 默认 `[on]`、PipeWire `Speaker playback` + `Main microphone` 就绪；`/dev/video0` `/dev/video1` `/dev/dri/renderD128` `/dev/lirc0` `/sys/class/nfc/nfc0` `/sys/class/leds/white:flash` 全部就绪。
-- **GNSS / GPS**：QRTR `Location service (16)` 在线且 `qmicli --loc-get-operation-mode` 返回 `standalone`，但 ModemManager / `QMI_LOC_START` 启动定位引擎返回 `QMI protocol error (46): GeneralError`（SM8350 MPSS 需高通私有 XTRA/loc 初始化流程）。
-- **无线充 / 120W 私有快充**：标准 USB-C 充放电与电量上报（`qcom_battmgr`）正常；小米私有 120W 电荷泵与 50W 无线充由 ADSP 私有协议控制，无主线驱动。
-- **其他受限项**：前后摄像头（主线 `camss` 尚不支持 SM8350）、屏下光学指纹（Goodix 私有 TEE）、NXP SR100 UWB（无主线驱动）、VoLTE/IMS 通话与短信（缺少运营商 IMS 协议栈）、KVM 硬件虚拟化（ABL 以 EL1 启动内核）。
