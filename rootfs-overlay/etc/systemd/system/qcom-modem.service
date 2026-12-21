@@ -1,0 +1,16 @@
+[Unit]
+Description=Start Qualcomm SM8350 MPSS modem
+After=rmtfs.service tqftpserv.service qrtr-ns.service ipa-load.service
+Wants=rmtfs.service tqftpserv.service qrtr-ns.service ipa-load.service
+Before=ModemManager.service
+ConditionPathExists=/sys/class/remoteproc/remoteproc1/state
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'if [ "$(cat /sys/class/remoteproc/remoteproc1/state)" = offline ]; then echo start > /sys/class/remoteproc/remoteproc1/state; fi'
+ExecStartPost=-/usr/local/sbin/qcom-sim-provision.py
+ExecStop=/bin/sh -c 'if [ "$(cat /sys/class/remoteproc/remoteproc1/state)" = running ]; then echo stop > /sys/class/remoteproc/remoteproc1/state; fi'
+
+[Install]
+WantedBy=multi-user.target

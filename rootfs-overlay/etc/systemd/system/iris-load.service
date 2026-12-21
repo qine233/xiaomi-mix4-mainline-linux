@@ -1,0 +1,12 @@
+[Unit]
+Description=Load Qualcomm Iris VPU (hardware video decode) modules
+After=local-fs.target
+Before=graphical.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/load-iris.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

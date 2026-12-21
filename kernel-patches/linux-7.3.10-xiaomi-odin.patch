@@ -1,0 +1,5129 @@
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -376,6 +376,7 @@
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-mtp.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx214.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx215.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-xiaomi-odin.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-hdk.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-qrd.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-samsung-r0q.dtb
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts
+@@ -0,0 +1,2070 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Copyright (c) 2026 Alexandru Andrieș <alex.andries.aa@gmail.com>
++ */
++
++/dts-v1/;
++
++#include <dt-bindings/clock/qcom,gcc-sm8350.h>
++#include <dt-bindings/firmware/qcom,scm.h>
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/iio/qcom,spmi-adc7-pm8350.h>
++#include <dt-bindings/iio/qcom,spmi-adc7-pm8350b.h>
++#include <dt-bindings/iio/qcom,spmi-adc7-pmk8350.h>
++#include <dt-bindings/iio/qcom,spmi-adc7-pmr735a.h>
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/leds/common.h>
++#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
++#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
++#include <dt-bindings/sound/qcom,q6afe.h>
++#include <dt-bindings/sound/qcom,q6asm.h>
++
++#include "sm8350.dtsi"
++#include "pm8350.dtsi"
++#include "pm8350b.dtsi"
++#include "pm8350c.dtsi"
++#include "pmk8350.dtsi"
++#include "pmr735a.dtsi"
++
++/*
++ * Delete upstream reserved-memory nodes whose addresses or sizes differ
++ * from the Xiaomi MIX 4 bootloader memory map.
++ */
++/delete-node/ &chan0_shbuf;
++/delete-node/ &chan1_shbuf;
++/delete-node/ &hyp_reserved_mem;
++/delete-node/ &pil_adsp_mem;
++/delete-node/ &pil_cdsp_mem;
++/delete-node/ &pil_gpu_mem;
++/delete-node/ &pil_ipa_fw_mem;
++/delete-node/ &pil_ipa_gsi_mem;
++/delete-node/ &pil_modem_mem;
++/delete-node/ &pil_slpi_mem;
++/delete-node/ &pil_spss_mem;
++/delete-node/ &pil_trustedvm_mem;
++/delete-node/ &qrtr_shbuf;
++/delete-node/ &rmtfs_mem;
++/delete-node/ &xbl_aop_mem;
++
++/ {
++	model = "Xiaomi MIX 4";
++	compatible = "xiaomi,odin", "qcom,sm8350";
++	chassis-type = "handset";
++
++	/*
++	 * Xiaomi ABL selects base DTB by qcom,msm-id (chipset << 16 | soc_rev) and
++	 * applies dtbo overlays by qcom,board-id (platform << 16 | subtype). The
++	 * mainline board lacks both, so stock ABL rejects it straight into fastboot.
++	 * Values copied from the stock 5.4 vendor DTs (lahaina v2.1 base, odin overlay).
++	 */
++	qcom,msm-id = <0x19f 0x20001 0x1c8 0x20001 0x1f5 0x20001>;
++	qcom,board-id = <0x10008 0x0>;
++
++	aliases {
++		serial0 = &uart2;
++		serial1 = &uart18;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++
++		framebuffer: framebuffer@ea600000 {
++			compatible = "simple-framebuffer";
++			memory-region = <&splash_memory>;
++			width = <1080>;
++			height = <2400>;
++			stride = <(1080 * 4)>;
++			format = "a8r8g8b8";
++			clocks = <&gcc GCC_DISP_HF_AXI_CLK>,
++				 <&gcc GCC_DISP_SF_AXI_CLK>;
++			/* Real MSM DRM panel driver owns the display now. */
++			status = "disabled";
++		};
++	};
++
++	gpio-keys {
++		compatible = "gpio-keys";
++
++		pinctrl-0 = <&vol_up_n>, <&hall_int_default>;
++		pinctrl-names = "default";
++
++		key-volume-up {
++			label = "Volume Up";
++			linux,code = <KEY_VOLUMEUP>;
++			gpios = <&pm8350_gpios 6 GPIO_ACTIVE_LOW>;
++			debounce-interval = <15>;
++			linux,can-disable;
++			wakeup-source;
++		};
++
++		switch-hall {
++			label = "Hall Sensor";
++			linux,input-type = <EV_SW>;
++			linux,code = <SW_LID>;
++			gpios = <&tlmm 80 GPIO_ACTIVE_LOW>;
++			debounce-interval = <15>;
++			wakeup-source;
++		};
++	};
++
++	pmic-glink {
++		compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";
++		status = "okay";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		connector@0 {
++			compatible = "usb-c-connector";
++			reg = <0>;
++			power-role = "dual";
++			data-role = "dual";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				port@0 {
++					reg = <0>;
++
++					pmic_glink_hs_in: endpoint {
++						remote-endpoint = <&usb_1_dwc3_hs>;
++					};
++				};
++
++				port@2 {
++					reg = <2>;
++
++					pmic_glink_sbu: endpoint {
++						remote-endpoint = <&fsa4480_sbu_mux>;
++					};
++				};
++			};
++		};
++	};
++
++	reserved-memory {
++		xbl_aop_mem: memory@80600000 {
++			reg = <0x0 0x80600000 0x0 0x260000>;
++			no-map;
++		};
++
++		pil_adsp_mem: memory@86100000 {
++			reg = <0x0 0x86100000 0x0 0x3900000>;
++			no-map;
++		};
++
++		pil_slpi_mem: memory@89a00000 {
++			reg = <0x0 0x89a00000 0x0 0x2f00000>;
++			no-map;
++		};
++
++		pil_cdsp_mem: memory@8c900000 {
++			reg = <0x0 0x8c900000 0x0 0x1e00000>;
++			no-map;
++		};
++
++		pil_ipa_fw_mem: memory@8e700000 {
++			reg = <0x0 0x8e700000 0x0 0x10000>;
++			no-map;
++		};
++
++		pil_ipa_gsi_mem: memory@8e710000 {
++			reg = <0x0 0x8e710000 0x0 0xa000>;
++			no-map;
++		};
++
++		pil_gpu_mem: memory@8e71a000 {
++			reg = <0x0 0x8e71a000 0x0 0x2000>;
++			no-map;
++		};
++
++		pil_spss_mem: memory@8e800000 {
++			reg = <0x0 0x8e800000 0x0 0x100000>;
++			no-map;
++		};
++
++		pil_modem_mem: memory@8f000000 {
++			reg = <0x0 0x8f000000 0x0 0x10000000>;
++			no-map;
++		};
++
++		rmtfs_mem: memory@9f000000 {
++			compatible = "qcom,rmtfs-mem";
++			reg = <0x0 0x9f000000 0x0 0x300000>;
++			no-map;
++
++			qcom,client-id = <1>;
++			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
++		};
++
++		removed_mem: memory@d8800000 {
++			/* Match stock vendor_boot: removed_region@d8800000, 160 MiB. */
++			reg = <0x0 0xd8800000 0x0 0x0a000000>;
++			no-map;
++		};
++
++		/*
++		 * Bootloader continuous-splash display framebuffer and DFPS data.
++		 * ABL looks up /reserved-memory/splash_region by node name; the label
++		 * and label property match the stock vendor_boot layout as well.
++		 */
++		splash_memory: splash_region {
++			reg = <0x0 0xea600000 0x0 0x2300000>;
++			label = "cont_splash_region";
++			no-map;
++		};
++
++		dfps_data_memory: dfps_data_region {
++			reg = <0x0 0xec900000 0x0 0x100000>;
++			label = "dfps_data_region";
++			no-map;
++		};
++	};
++
++	/* The arch_timer label is unused here, but is required by ABL to apply a dtbo */
++	arch_timer: timer { };
++
++	vph_pwr: vph-pwr-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "vph_pwr";
++		regulator-min-microvolt = <3700000>;
++		regulator-max-microvolt = <3700000>;
++
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	/* Panel VDDI (1.8 V, TLMM 42) and VDDD (1.8 V, TLMM 83). */
++	display_prim_vddi: regulator-display-prim-vddi {
++		compatible = "regulator-fixed";
++		regulator-name = "display_prim_vddi";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		gpio = <&tlmm 42 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	display_prim_vddd: regulator-display-prim-vddd {
++		compatible = "regulator-fixed";
++		regulator-name = "display_prim_vddd";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		gpio = <&tlmm 83 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	/* Touch AVDD source enable (TLMM 132), paired with pm8350c_l2 1.8 V. */
++	touch_avddsource_vreg: regulator-touch-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "touch_avddsource_vreg";
++		regulator-min-microvolt = <3000000>;
++		regulator-max-microvolt = <3000000>;
++		gpio = <&tlmm 132 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		pinctrl-0 = <&touch_avdd_default>;
++		pinctrl-names = "default";
++	};
++
++	wcn6855-pmu {
++		compatible = "qcom,wcn6855-pmu";
++
++		pinctrl-0 = <&bt_en_state>, <&wlan_en_state>;
++		pinctrl-names = "default";
++
++		wlan-enable-gpios = <&tlmm 64 GPIO_ACTIVE_HIGH>;
++		bt-enable-gpios = <&tlmm 65 GPIO_ACTIVE_HIGH>;
++		swctrl-gpios = <&tlmm 153 GPIO_ACTIVE_HIGH>;
++
++		vddio-supply = <&pm8350_s10>;
++		vddaon-supply = <&pm8350_s11>;
++		vddpmu-supply = <&pm8350_s12>;
++		vddpmumx-supply = <&pmr735a_s2>;
++		vddpmucx-supply = <&pm8350_s11>;
++		vddrfa0p95-supply = <&pm8350_s11>;
++		vddrfa1p3-supply = <&pm8350_s12>;
++		vddrfa1p9-supply = <&pm8350c_s1>;
++		vddpcie1p3-supply = <&pm8350_s12>;
++		vddpcie1p9-supply = <&pm8350c_s1>;
++
++		regulators {
++			vreg_pmu_rfa_cmn: ldo0 {
++				regulator-name = "vreg_pmu_rfa_cmn";
++			};
++
++			vreg_pmu_aon_0p8: ldo1 {
++				regulator-name = "vreg_pmu_aon_0p8";
++			};
++
++			vreg_pmu_wlcx_0p8: ldo2 {
++				regulator-name = "vreg_pmu_wlcx_0p8";
++			};
++
++			vreg_pmu_wlmx_0p8: ldo3 {
++				regulator-name = "vreg_pmu_wlmx_0p8";
++			};
++
++			vreg_pmu_btcmx_0p8: ldo4 {
++				regulator-name = "vreg_pmu_btcmx_0p8";
++			};
++
++			vreg_pmu_pcie_1p8: ldo5 {
++				regulator-name = "vreg_pmu_pcie_1p8";
++			};
++
++			vreg_pmu_pcie_0p9: ldo6 {
++				regulator-name = "vreg_pmu_pcie_0p9";
++			};
++
++			vreg_pmu_rfa_0p8: ldo7 {
++				regulator-name = "vreg_pmu_rfa_0p8";
++			};
++
++			vreg_pmu_rfa_1p2: ldo8 {
++				regulator-name = "vreg_pmu_rfa_1p2";
++			};
++
++			vreg_pmu_rfa_1p7: ldo9 {
++				regulator-name = "vreg_pmu_rfa_1p7";
++			};
++		};
++	};
++
++	wcd938x: audio-codec {
++		compatible = "qcom,wcd9380-codec";
++		reset-gpios = <&tlmm 88 GPIO_ACTIVE_LOW>;
++		vdd-buck-supply = <&pm8350_s10>;
++		vdd-rxtx-supply = <&pm8350_s10>;
++		vdd-io-supply = <&pm8350_s10>;
++		vdd-mic-bias-supply = <&vreg_bob>;
++
++		qcom,micbias1-microvolt = <2750000>;
++		qcom,micbias2-microvolt = <2750000>;
++		qcom,micbias3-microvolt = <2750000>;
++		qcom,micbias4-microvolt = <2750000>;
++		qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000 500000 500000 500000 500000>;
++		qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
++		qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
++		qcom,rx-device = <&wcd_rx>;
++		qcom,tx-device = <&wcd_tx>;
++
++		#sound-dai-cells = <1>;
++	};
++
++	sound: sound {
++		compatible = "qcom,sm8250-sndcard";
++		model = "Xiaomi MIX 4";
++		pinctrl-0 = <&tert_mi2s_active>, <&spksw_active>;
++		pinctrl-names = "default";
++
++		audio-routing =
++			"IN1_HPHL", "HPHL_OUT",
++			"IN2_HPHR", "HPHR_OUT",
++			"AMIC1", "MIC BIAS1",
++			"AMIC2", "MIC BIAS2",
++			"AMIC3", "MIC BIAS3",
++			"AMIC4", "MIC BIAS3",
++			"AMIC5", "MIC BIAS4",
++			"TX SWR_INPUT4", "ADC1_OUTPUT",
++			"TX SWR_INPUT5", "ADC2_OUTPUT",
++			"TX SWR_INPUT8", "ADC3_OUTPUT",
++			"TX SWR_INPUT9", "ADC4_OUTPUT",
++			"TX SWR_INPUT4", "DMIC1_OUTPUT",
++			"TX SWR_INPUT5", "DMIC2_OUTPUT",
++			"TX SWR_INPUT6", "DMIC3_OUTPUT",
++			"TX SWR_INPUT7", "DMIC4_OUTPUT",
++			"TX SWR_INPUT8", "DMIC5_OUTPUT",
++			"TX SWR_INPUT9", "DMIC6_OUTPUT",
++			"TX SWR_INPUT10", "DMIC7_OUTPUT",
++			"TX SWR_INPUT11", "DMIC8_OUTPUT",
++			"TX DMIC0", "vdd-micb",
++			"TX DMIC1", "vdd-micb",
++			"TX DMIC2", "vdd-micb",
++			"TX DMIC3", "vdd-micb",
++			"TX DMIC4", "vdd-micb",
++			"TX DMIC5", "vdd-micb",
++			"TX DMIC0", "MIC BIAS3",
++			"TX DMIC1", "MIC BIAS3",
++			"TX DMIC2", "MIC BIAS1",
++			"TX DMIC3", "MIC BIAS1",
++			"TX DMIC4", "MIC BIAS4",
++			"TX DMIC5", "MIC BIAS4",
++			"VA DMIC0", "vdd-micb",
++			"VA DMIC1", "vdd-micb",
++			"VA DMIC2", "vdd-micb",
++			"VA DMIC3", "vdd-micb",
++			"VA DMIC4", "vdd-micb",
++			"VA DMIC5", "vdd-micb",
++			"VA DMIC6", "vdd-micb",
++			"VA DMIC7", "vdd-micb",
++			"VA DMIC0", "MIC BIAS3",
++			"VA DMIC1", "MIC BIAS3",
++			"VA DMIC2", "MIC BIAS1",
++			"VA DMIC3", "MIC BIAS1",
++			"VA DMIC4", "MIC BIAS4",
++			"VA DMIC5", "MIC BIAS4";
++
++		mm1-dai-link {
++			link-name = "MultiMedia1";
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
++			};
++		};
++
++		mm2-dai-link {
++			link-name = "MultiMedia2";
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
++			};
++		};
++
++		mm3-dai-link {
++			link-name = "MultiMedia3";
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA3>;
++			};
++		};
++
++		wcd-playback-dai-link {
++			link-name = "WCD Playback";
++			cpu {
++				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
++			};
++			codec {
++				sound-dai = <&wcd938x 0>, <&swr1 0>, <&rxmacro 0>;
++			};
++			platform {
++				sound-dai = <&q6routing>;
++			};
++		};
++
++		wcd-capture-dai-link {
++			link-name = "WCD Capture";
++			cpu {
++				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
++			};
++			codec {
++				sound-dai = <&wcd938x 1>, <&swr2 0>, <&txmacro 0>;
++			};
++			platform {
++				sound-dai = <&q6routing>;
++			};
++		};
++
++		va-dai-link {
++			link-name = "VA Capture";
++			cpu {
++				sound-dai = <&q6afedai VA_CODEC_DMA_TX_0>;
++			};
++			codec {
++				sound-dai = <&vamacro 0>;
++			};
++			platform {
++				sound-dai = <&q6routing>;
++			};
++		};
++
++		mi2s-dai-link {
++			link-name = "Tertiary MI2S Playback";
++			cpu {
++				sound-dai = <&q6afedai TERTIARY_MI2S_RX>;
++			};
++			codec {
++				sound-dai = <&cs35l41_1 0>, <&cs35l41_2 0>;
++			};
++			platform {
++				sound-dai = <&q6routing>;
++			};
++		};
++	};
++};
++
++&q6afedai {
++	dai@20 {
++		reg = <TERTIARY_MI2S_RX>;
++		qcom,sd-lines = <1>;
++	};
++};
++
++&adsp {
++	firmware-name = "qcom/sm8350/xiaomi/odin/adsp.mbn";
++
++	status = "okay";
++};
++
++&apps_rsc {
++	regulators-0 {
++		compatible = "qcom,pm8350-rpmh-regulators";
++		qcom,pmic-id = "b";
++
++		vdd-s1-supply = <&vph_pwr>;
++		vdd-s2-supply = <&vph_pwr>;
++		vdd-s3-supply = <&vph_pwr>;
++		vdd-s4-supply = <&vph_pwr>;
++		vdd-s5-supply = <&vph_pwr>;
++		vdd-s6-supply = <&vph_pwr>;
++		vdd-s7-supply = <&vph_pwr>;
++		vdd-s8-supply = <&vph_pwr>;
++		vdd-s9-supply = <&vph_pwr>;
++		vdd-s10-supply = <&vph_pwr>;
++		vdd-s11-supply = <&vph_pwr>;
++		vdd-s12-supply = <&vph_pwr>;
++
++		vdd-l1-l4-supply = <&pm8350_s11>;
++		vdd-l2-l7-supply = <&vreg_bob>;
++		vdd-l3-l5-supply = <&pm8350_s11>;
++		vdd-l6-l9-l10-supply = <&pm8350_s12>;
++
++		pm8350_s10: smps10 {
++			regulator-name = "pm8350_s10";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_s11: smps11 {
++			regulator-name = "pm8350_s11";
++			regulator-min-microvolt = <1008000>;
++			regulator-max-microvolt = <1008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_s12: smps12 {
++			regulator-name = "pm8350_s12";
++			regulator-min-microvolt = <1352000>;
++			regulator-max-microvolt = <1352000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_l1: ldo1 {
++			regulator-name = "pm8350_l1";
++			regulator-min-microvolt = <912000>;
++			regulator-max-microvolt = <920000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_l2: ldo2 {
++			regulator-name = "pm8350_l2";
++			regulator-min-microvolt = <3072000>;
++			regulator-max-microvolt = <3072000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_l3: ldo3 {
++			regulator-name = "pm8350_l3";
++			regulator-min-microvolt = <904000>;
++			regulator-max-microvolt = <904000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_l5: ldo5 {
++			regulator-name = "pm8350_l5";
++			regulator-min-microvolt = <880000>;
++			regulator-max-microvolt = <888000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_l6: ldo6 {
++			regulator-name = "pm8350_l6";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1208000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_l7: ldo7 {
++			regulator-name = "pm8350_l7";
++			regulator-min-microvolt = <2400000>;
++			regulator-max-microvolt = <3008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350_l9: ldo9 {
++			regulator-name = "pm8350_l9";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++
++	regulators-1 {
++		compatible = "qcom,pm8350c-rpmh-regulators";
++		qcom,pmic-id = "c";
++
++		vdd-s1-supply = <&vph_pwr>;
++		vdd-s2-supply = <&vph_pwr>;
++		vdd-s3-supply = <&vph_pwr>;
++		vdd-s4-supply = <&vph_pwr>;
++		vdd-s5-supply = <&vph_pwr>;
++		vdd-s6-supply = <&vph_pwr>;
++		vdd-s7-supply = <&vph_pwr>;
++		vdd-s8-supply = <&vph_pwr>;
++		vdd-s9-supply = <&vph_pwr>;
++		vdd-s10-supply = <&vph_pwr>;
++
++		vdd-l1-l12-supply = <&pm8350c_s1>;
++		vdd-l2-l8-supply = <&pm8350c_s1>;
++		vdd-l3-l4-l5-l7-l13-supply = <&vreg_bob>;
++		vdd-l6-l9-l11-supply = <&vreg_bob>;
++		vdd-l10-supply = <&pm8350_s12>;
++
++		vdd-bob-supply = <&vph_pwr>;
++
++		pm8350c_s1: smps1 {
++			regulator-name = "pm8350c_s1";
++			regulator-min-microvolt = <1904000>;
++			regulator-max-microvolt = <1904000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_s3: smps3 {
++			regulator-name = "pm8350c_s3";
++			regulator-min-microvolt = <300000>;
++			regulator-max-microvolt = <704000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_s10: smps10 {
++			regulator-name = "pm8350c_s10";
++			regulator-min-microvolt = <1048000>;
++			regulator-max-microvolt = <1128000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l1: ldo1 {
++			regulator-name = "pm8350c_l1";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l2: ldo2 {
++			regulator-name = "pm8350c_l2";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l3: ldo3 {
++			regulator-name = "pm8350c_l3";
++			regulator-min-microvolt = <3008000>;
++			regulator-max-microvolt = <3008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l4: ldo4 {
++			regulator-name = "pm8350c_l4";
++			regulator-min-microvolt = <1704000>;
++			regulator-max-microvolt = <3000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l5: ldo5 {
++			regulator-name = "pm8350c_l5";
++			regulator-min-microvolt = <1704000>;
++			regulator-max-microvolt = <3000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l6: ldo6 {
++			regulator-name = "pm8350c_l6";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <2960000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l7: ldo7 {
++			regulator-name = "pm8350c_l7";
++			regulator-min-microvolt = <3008000>;
++			regulator-max-microvolt = <3008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l8: ldo8 {
++			regulator-name = "pm8350c_l8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l9: ldo9 {
++			regulator-name = "pm8350c_l9";
++			regulator-min-microvolt = <2960000>;
++			regulator-max-microvolt = <3008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l10: ldo10 {
++			regulator-name = "pm8350c_l10";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l11: ldo11 {
++			regulator-name = "pm8350c_l11";
++			regulator-min-microvolt = <3008000>;
++			regulator-max-microvolt = <3008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l12: ldo12 {
++			regulator-name = "pm8350c_l12";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <2000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm8350c_l13: ldo13 {
++			regulator-name = "pm8350c_l13";
++			regulator-min-microvolt = <3000000>;
++			regulator-max-microvolt = <3000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_bob: bob {
++			regulator-name = "vreg_bob";
++			regulator-min-microvolt = <3296000>;
++			regulator-max-microvolt = <3960000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
++		};
++	};
++
++	regulators-2 {
++		compatible = "qcom,pmr735a-rpmh-regulators";
++		qcom,pmic-id = "e";
++
++		vdd-s1-supply = <&vph_pwr>;
++		vdd-s2-supply = <&vph_pwr>;
++		vdd-s3-supply = <&vph_pwr>;
++
++		vdd-l1-l2-supply = <&pmr735a_s2>;
++		vdd-l3-supply = <&pmr735a_s1>;
++		vdd-l4-supply = <&pm8350c_s1>;
++		vdd-l5-l6-supply = <&pm8350c_s1>;
++		vdd-l7-bob-supply = <&vreg_bob>;
++
++		pmr735a_s1: smps1 {
++			regulator-name = "pmr735a_s1";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1280000>;
++		};
++
++		pmr735a_s2: smps2 {
++			regulator-name = "pmr735a_s2";
++			regulator-min-microvolt = <1012000>;
++			regulator-max-microvolt = <1012000>;
++		};
++
++		pmr735a_s3: smps3 {
++			regulator-name = "pmr735a_s3";
++			regulator-min-microvolt = <2200000>;
++			regulator-max-microvolt = <2352000>;
++		};
++
++		pmr735a_l1: ldo1 {
++			regulator-name = "pmr735a_l1";
++			regulator-min-microvolt = <912000>;
++			regulator-max-microvolt = <912000>;
++		};
++
++		pmr735a_l2: ldo2 {
++			regulator-name = "pmr735a_l2";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++		};
++
++		pmr735a_l3: ldo3 {
++			regulator-name = "pmr735a_l3";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++		};
++
++		pmr735a_l4: ldo4 {
++			regulator-name = "pmr735a_l4";
++			regulator-min-microvolt = <1776000>;
++			regulator-max-microvolt = <1872000>;
++		};
++
++		pmr735a_l5: ldo5 {
++			regulator-name = "pmr735a_l5";
++			regulator-min-microvolt = <800000>;
++			regulator-max-microvolt = <800000>;
++		};
++
++		pmr735a_l6: ldo6 {
++			regulator-name = "pmr735a_l6";
++			regulator-min-microvolt = <480000>;
++			regulator-max-microvolt = <904000>;
++		};
++
++		/* 2.8V WLAN/BT RF antenna switch diversity */
++		pmr735a_l7: ldo7 {
++			regulator-name = "pmr735a_l7";
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2800000>;
++			regulator-always-on;
++			regulator-boot-on;
++		};
++	};
++};
++
++&cdsp {
++	firmware-name = "qcom/sm8350/xiaomi/odin/cdsp.mbn";
++
++	status = "okay";
++};
++
++&crypto {
++	status = "disabled";
++};
++
++&cryptobam {
++	status = "disabled";
++};
++
++&gpi_dma0 {
++	status = "okay";
++};
++
++&gpi_dma1 {
++	status = "okay";
++};
++
++&gpi_dma2 {
++	status = "okay";
++};
++
++&gpu {
++	status = "okay";
++};
++
++&gpu_zap_shader {
++	firmware-name = "qcom/a660_zap.mbn";
++};
++
++&iris {
++	firmware-name = "qcom/sm8350/xiaomi/odin/vpu20_4v.mbn";
++	status = "okay";
++};
++
++&i2c6 {
++	clock-frequency = <400000>;
++
++	status = "okay";
++
++	haptics@5a {
++		compatible = "awinic,aw8697";
++		reg = <0x5a>;
++		reset-gpios = <&tlmm 155 GPIO_ACTIVE_HIGH>;
++		pinctrl-0 = <&aw8697_reset_default>;
++		pinctrl-names = "default";
++	};
++};
++
++&i2c8 {
++	clock-frequency = <400000>;
++
++	status = "okay";
++
++	cs35l41_1: speaker-amp@40 {
++		compatible = "cirrus,cs35l41";
++		reg = <0x40>;
++		#sound-dai-cells = <1>;
++		sound-name-prefix = "RCV";
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <31 IRQ_TYPE_EDGE_FALLING>;
++		pinctrl-0 = <&cs35l41_rcv_int_default>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 78 GPIO_ACTIVE_HIGH>;
++		VA-supply = <&pm8350_s10>;
++		VP-supply = <&vph_pwr>;
++
++		cirrus,subsystem-id = "odin";
++		cirrus,boost-type = <0>;
++		cirrus,boost-peak-milliamp = <4000>;
++		cirrus,boost-ind-nanohenry = <1000>;
++		cirrus,boost-cap-microfarad = <15>;
++		cirrus,asp-sdout-hiz = <3>;
++		cirrus,gpio2-output-enable;
++		cirrus,gpio2-src-select = <4>;
++	};
++
++	cs35l41_2: speaker-amp@42 {
++		compatible = "cirrus,cs35l41";
++		reg = <0x42>;
++		#sound-dai-cells = <1>;
++		sound-name-prefix = "SPK";
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <116 IRQ_TYPE_EDGE_FALLING>;
++		pinctrl-0 = <&cs35l41_spk_int_default>;
++		pinctrl-names = "default";
++
++		VA-supply = <&pm8350_s10>;
++		VP-supply = <&vph_pwr>;
++
++		cirrus,subsystem-id = "odin";
++		cirrus,boost-type = <0>;
++		cirrus,boost-peak-milliamp = <4000>;
++		cirrus,boost-ind-nanohenry = <1000>;
++		cirrus,boost-cap-microfarad = <15>;
++		cirrus,asp-sdout-hiz = <3>;
++		cirrus,gpio2-output-enable;
++		cirrus,gpio2-src-select = <4>;
++	};
++};
++
++&i2c13 {
++	clock-frequency = <400000>;
++
++	status = "okay";
++
++	pm8008i: pmic@8 {
++		compatible = "qcom,pm8008";
++		reg = <0x8>;
++
++		interrupts-extended = <&tlmm 32 IRQ_TYPE_EDGE_RISING>;
++		reset-gpios = <&tlmm 33 GPIO_ACTIVE_LOW>;
++
++		vdd-l1-l2-supply = <&pm8350_s12>;
++		vdd-l3-l4-supply = <&vreg_bob>;
++		vdd-l5-supply = <&pm8350c_s1>;
++		vdd-l6-supply = <&pm8350c_s1>;
++		vdd-l7-supply = <&vreg_bob>;
++
++		pinctrl-0 = <&pm8008i_int_default>, <&pm8008i_reset_default>;
++		pinctrl-names = "default";
++
++		gpio-controller;
++		#gpio-cells = <2>;
++		gpio-ranges = <&pm8008i 0 0 2>;
++
++		interrupt-controller;
++		#interrupt-cells = <2>;
++
++		#thermal-sensor-cells = <0>;
++
++		regulators {
++			pm8008i_l1: ldo1 {
++				regulator-name = "pm8008i_l1";
++				regulator-min-microvolt = <1056000>;
++				regulator-max-microvolt = <1056000>;
++			};
++
++			pm8008i_l2: ldo2 {
++				regulator-name = "pm8008i_l2";
++				regulator-min-microvolt = <1104000>;
++				regulator-max-microvolt = <1104000>;
++			};
++
++			pm8008i_l3: ldo3 {
++				regulator-name = "pm8008i_l3";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++			};
++
++			pm8008i_l4: ldo4 {
++				regulator-name = "pm8008i_l4";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++			};
++
++			pm8008i_l5: ldo5 {
++				regulator-name = "pm8008i_l5";
++				regulator-min-microvolt = <1696000>;
++				regulator-max-microvolt = <1800000>;
++			};
++
++			pm8008i_l6: ldo6 {
++				regulator-name = "pm8008i_l6";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++			};
++
++			pm8008i_l7: ldo7 {
++				regulator-name = "pm8008i_l7";
++				regulator-min-microvolt = <2856000>;
++				regulator-max-microvolt = <2856000>;
++			};
++		};
++	};
++
++	fsa4480: typec-mux@42 {
++		compatible = "fcs,fsa4480";
++		reg = <0x42>;
++
++		interrupts-extended = <&tlmm 2 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-0 = <&fsa_int_idle>;
++		pinctrl-names = "default";
++
++		vcc-supply = <&vreg_bob>;
++
++		mode-switch;
++		orientation-switch;
++
++		port {
++			fsa4480_sbu_mux: endpoint {
++				remote-endpoint = <&pmic_glink_sbu>;
++			};
++		};
++	};
++};
++
++&i2c15 {
++	clock-frequency = <1000000>;
++
++	status = "okay";
++
++	nfc@28 {
++		compatible = "nxp,nxp-nci-i2c";
++		reg = <0x28>;
++
++		interrupts-extended = <&tlmm 87 IRQ_TYPE_EDGE_RISING>;
++
++		enable-gpios = <&tlmm 62 GPIO_ACTIVE_HIGH>;
++		firmware-gpios = <&tlmm 86 GPIO_ACTIVE_HIGH>;
++
++		pinctrl-0 = <&nfc_default_state>;
++		pinctrl-names = "default";
++	};
++};
++
++&ipa {
++	firmware-name = "qcom/sm8350/xiaomi/odin/ipa_fws.mbn";
++
++	status = "okay";
++};
++
++&lpass_tlmm {
++	rx_swr_active: rx-swr-active-state {
++		clk-pins {
++			pins = "gpio3";
++			function = "swr_rx_clk";
++			drive-strength = <2>;
++			slew-rate = <1>;
++			bias-disable;
++		};
++
++		data-pins {
++			pins = "gpio4", "gpio5";
++			function = "swr_rx_data";
++			drive-strength = <2>;
++			slew-rate = <1>;
++			bias-bus-hold;
++		};
++	};
++
++	tx_swr_active: tx-swr-active-state {
++		clk-pins {
++			pins = "gpio0";
++			function = "swr_tx_clk";
++			drive-strength = <4>;
++			slew-rate = <1>;
++			bias-disable;
++		};
++
++		data-pins {
++			pins = "gpio1", "gpio2", "gpio14";
++			function = "swr_tx_data";
++			drive-strength = <4>;
++			slew-rate = <1>;
++			bias-bus-hold;
++		};
++	};
++
++	dmic01_default: dmic01-default-state {
++		clk-pins {
++			pins = "gpio6";
++			function = "dmic1_clk";
++			drive-strength = <8>;
++			output-high;
++		};
++
++		data-pins {
++			pins = "gpio7";
++			function = "dmic1_data";
++			drive-strength = <8>;
++			input-enable;
++		};
++	};
++
++	dmic23_default: dmic23-default-state {
++		clk-pins {
++			pins = "gpio8";
++			function = "dmic2_clk";
++			drive-strength = <8>;
++			output-high;
++		};
++
++		data-pins {
++			pins = "gpio9";
++			function = "dmic2_data";
++			drive-strength = <8>;
++			input-enable;
++		};
++	};
++
++	dmic45_default: dmic45-default-state {
++		clk-pins {
++			pins = "gpio12";
++			function = "dmic3_clk";
++			drive-strength = <8>;
++			output-high;
++		};
++
++		data-pins {
++			pins = "gpio13";
++			function = "dmic3_data";
++			drive-strength = <8>;
++			input-enable;
++		};
++	};
++};
++
++&mpss {
++	firmware-name = "qcom/sm8350/xiaomi/odin/modem.mbn";
++
++	status = "okay";
++};
++
++&mdss {
++	status = "okay";
++};
++
++&mdss_dsi0 {
++	vdda-supply = <&pm8350_l6>;
++	status = "okay";
++
++	panel@0 {
++		compatible = "xiaomi,odin-k8";
++		reg = <0>;
++
++		vddio-supply = <&display_prim_vddi>;
++		vddd-supply = <&display_prim_vddd>;
++		avdd-supply = <&pm8350c_l13>;
++
++		reset-gpios = <&tlmm 24 GPIO_ACTIVE_HIGH>;
++		pinctrl-0 = <&sde_dsi_gpios>, <&sde_te_active>;
++		pinctrl-names = "default";
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++
++				panel_in: endpoint {
++					remote-endpoint = <&mdss_dsi0_out>;
++				};
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	data-lanes = <0 1 2 3>;
++	remote-endpoint = <&panel_in>;
++};
++
++&mdss_dsi0_phy {
++	vdds-supply = <&pm8350_l5>;
++	status = "okay";
++};
++
++&pcie0 {
++	max-link-speed = <2>;
++	pinctrl-0 = <&pcie0_default_state>;
++	pinctrl-names = "default";
++	perst-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
++
++	status = "okay";
++};
++
++&pcie0_phy {
++	vdda-phy-supply = <&pm8350_l5>;
++	vdda-pll-supply = <&pm8350_l6>;
++
++	status = "okay";
++};
++
++&pcie0 {
++	pcie@0 {
++	wake-gpios = <&tlmm 96 GPIO_ACTIVE_LOW>;
++	aspm-no-l0s;
++
++	wifi@0 {
++		compatible = "pci17cb,1103";
++		reg = <0x10000 0x0 0x0 0x0 0x0>;
++
++		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
++		vddaon-supply = <&vreg_pmu_aon_0p8>;
++		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
++		vddwlmx-supply = <&vreg_pmu_wlmx_0p8>;
++		vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
++		vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
++		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
++		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
++		vddrfa1p8-supply = <&vreg_pmu_rfa_1p7>;
++
++	};
++};
++};
++
++&pm8350_gpios {
++	vol_up_n: vol-up-n-state {
++		pins = "gpio6";
++		function = PMIC_GPIO_FUNC_NORMAL;
++		power-source = <1>;
++		bias-pull-up;
++		input-enable;
++	};
++};
++
++&pm8350_temp_alarm {
++	io-channels = <&pmk8350_vadc PM8350_ADC7_DIE_TEMP(1)>;
++	io-channel-names = "thermal";
++};
++
++&pm8350_thermal {
++	cooling-maps {
++		map0 {
++			trip = <&pm8350_trip0>;
++			cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++					 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++					 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++					 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++					 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++		};
++	};
++};
++
++&pm8350b_temp_alarm {
++	io-channels = <&pmk8350_vadc PM8350B_ADC7_DIE_TEMP>;
++	io-channel-names = "thermal";
++};
++
++&pm8350c_flash {
++	status = "okay";
++
++	led-0 {
++		function = LED_FUNCTION_FLASH;
++		color = <LED_COLOR_ID_WHITE>;
++		led-sources = <1>, <2>;
++		led-max-microamp = <300000>;
++		flash-max-microamp = <1500000>;
++		flash-max-timeout-us = <1280000>;
++	};
++};
++
++&pmk8350_adc_tm {
++	status = "okay";
++
++	xo-therm@0 {
++		reg = <0>;
++		io-channels = <&pmk8350_vadc PMK8350_ADC7_AMUX_THM1_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	flash-therm@1 {
++		reg = <1>;
++		io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM2_100K_PU(1)>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	cpu-therm@2 {
++		reg = <2>;
++		io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM3_100K_PU(1)>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	quiet-therm@3 {
++		reg = <3>;
++		io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM4_100K_PU(1)>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	conn-therm@4 {
++		reg = <4>;
++		io-channels = <&pmk8350_vadc PM8350B_ADC7_AMUX_THM4_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	wifi-therm@5 {
++		reg = <5>;
++		io-channels = <&pmk8350_vadc PM8350B_ADC7_GPIO1_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	wireless-therm@6 {
++		reg = <6>;
++		io-channels = <&pmk8350_vadc PM8350B_ADC7_GPIO2_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	modem-pa-therm@7 {
++		reg = <7>;
++		io-channels = <&pmk8350_vadc PMR735A_ADC7_GPIO1_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++};
++
++&pmk8350_rtc {
++	status = "okay";
++};
++
++&pmk8350_vadc {
++	channel@44 {
++		reg = <PMK8350_ADC7_AMUX_THM1_100K_PU>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "xo_therm";
++	};
++
++	channel@103 {
++		reg = <PM8350_ADC7_DIE_TEMP(1)>;
++		label = "pm8350_die_temp";
++	};
++
++	channel@145 {
++		reg = <PM8350_ADC7_AMUX_THM2_100K_PU(1)>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "cam_flash_therm";
++	};
++
++	channel@146 {
++		reg = <PM8350_ADC7_AMUX_THM3_100K_PU(1)>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "cpu_therm";
++	};
++
++	channel@147 {
++		reg = <PM8350_ADC7_AMUX_THM4_100K_PU(1)>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "quiet_therm";
++	};
++
++	channel@303 {
++		reg = <PM8350B_ADC7_DIE_TEMP>;
++		label = "pm8350b_die_temp";
++	};
++
++	channel@347 {
++		reg = <PM8350B_ADC7_AMUX_THM4_100K_PU>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "conn_therm";
++	};
++
++	channel@34a {
++		reg = <PM8350B_ADC7_GPIO1_100K_PU>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "wifi_therm";
++	};
++
++	channel@34b {
++		reg = <PM8350B_ADC7_GPIO2_100K_PU>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "wireless_therm";
++	};
++
++	channel@403 {
++		reg = <PMR735A_ADC7_DIE_TEMP>;
++		label = "pmr735a_die_temp";
++	};
++
++	channel@44a {
++		reg = <PMR735A_ADC7_GPIO1_100K_PU>;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		label = "modem_pa0_therm";
++	};
++};
++
++&pmr735a_temp_alarm {
++	io-channels = <&pmk8350_vadc PMR735A_ADC7_DIE_TEMP>;
++	io-channel-names = "thermal";
++};
++
++&pon_pwrkey {
++	status = "okay";
++};
++
++&pon_resin {
++	linux,code = <KEY_VOLUMEDOWN>;
++
++	status = "okay";
++};
++
++&qup_i2c15_default {
++	/delete-property/ bias-disable;
++	bias-pull-up;
++};
++
++&qupv3_id_0 {
++	status = "okay";
++};
++
++&qupv3_id_1 {
++	status = "okay";
++};
++
++&qupv3_id_2 {
++	status = "okay";
++};
++
++&rng {
++	status = "disabled";
++};
++
++&scm {
++	/delete-property/ sram;
++};
++
++&slpi {
++	firmware-name = "qcom/sm8350/xiaomi/odin/slpi.mbn";
++
++	status = "okay";
++};
++
++&soc {
++	/*
++	 * 0x14680000..0x146befff is TZ/HYP XPU-protected OCIMEM on Odin;
++	 * only 0x146bf000..0x146bffff is HLOS IMEM.
++	 */
++	sram@14680000 {
++		status = "disabled";
++	};
++
++	vamacro: codec@3370000 {
++		compatible = "qcom,sm8250-lpass-va-macro";
++		reg = <0 0x03370000 0 0x1000>;
++		clocks = <&q6afecc LPASS_CLK_ID_VA_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++		clock-names = "mclk", "macro", "dcodec";
++		#clock-cells = <0>;
++		clock-output-names = "fsgen";
++		#sound-dai-cells = <1>;
++		pinctrl-0 = <&dmic01_default>, <&dmic23_default>, <&dmic45_default>;
++		pinctrl-names = "default";
++		qcom,dmic-sample-rate = <600000>;
++		vdd-micb-supply = <&pm8350_s10>;
++		status = "okay";
++	};
++
++	rxmacro: rxmacro@3200000 {
++		compatible = "qcom,sm8250-lpass-rx-macro";
++		reg = <0 0x03200000 0 0x1000>;
++		clocks = <&q6afecc LPASS_CLK_ID_RX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_CLK_ID_RX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&vamacro>;
++		clock-names = "mclk", "npl", "macro", "dcodec", "fsgen";
++		#clock-cells = <0>;
++		clock-output-names = "mclk";
++		#sound-dai-cells = <1>;
++		pinctrl-0 = <&rx_swr_active>;
++		pinctrl-names = "default";
++		status = "okay";
++	};
++
++	swr1: soundwire@3210000 {
++		compatible = "qcom,soundwire-v1.5.1";
++		reg = <0 0x03210000 0 0x2000>;
++		interrupts = <GIC_SPI 155 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&rxmacro>;
++		clock-names = "iface";
++		label = "RX";
++		qcom,din-ports = <1>;
++		qcom,dout-ports = <6>;
++
++		qcom,ports-sinterval = /bits/ 16 <0x03 0x3f 0x1f 0x07 0x00 0x18f 0xff>;
++		qcom,ports-offset1 = /bits/ 8 <0x00 0x00 0x0b 0x01 0x00 0x00 0xff>;
++		qcom,ports-offset2 = /bits/ 8 <0x00 0x00 0x0b 0x00 0x00 0x00 0xff>;
++		qcom,ports-hstart = /bits/ 8 <0xff 0x03 0xff 0xff 0xff 0x08 0xff>;
++		qcom,ports-hstop = /bits/ 8 <0xff 0x06 0xff 0xff 0xff 0x08 0xff>;
++		qcom,ports-word-length = /bits/ 8 <0x01 0x07 0x04 0xff 0xff 0x0f 0xff>;
++		qcom,ports-block-pack-mode = /bits/ 8 <0xff 0x00 0x01 0xff 0xff 0x00 0xff>;
++		qcom,ports-lane-control = /bits/ 8 <0x01 0x00 0x00 0x00 0x00 0x00 0xff>;
++		qcom,ports-block-group-count = /bits/ 8 <0xff 0xff 0xff 0xff 0x00 0x00 0xff>;
++
++		#sound-dai-cells = <1>;
++		#address-cells = <2>;
++		#size-cells = <0>;
++		status = "okay";
++
++		wcd_rx: wcd9380-rx@0,4 {
++			compatible = "sdw20217010d00";
++			reg = <0 4>;
++			qcom,rx-port-mapping = <1 2 3 4 5>;
++		};
++	};
++
++	txmacro: txmacro@3220000 {
++		compatible = "qcom,sm8450-lpass-tx-macro";
++		reg = <0 0x03220000 0 0x1000>;
++		clocks = <&q6afecc LPASS_CLK_ID_TX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_CLK_ID_TX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&vamacro>;
++		clock-names = "mclk", "npl", "macro", "dcodec", "fsgen";
++		#clock-cells = <0>;
++		clock-output-names = "mclk";
++		#sound-dai-cells = <1>;
++		pinctrl-0 = <&tx_swr_active>;
++		pinctrl-names = "default";
++		status = "okay";
++	};
++
++	swr2: soundwire@3230000 {
++		compatible = "qcom,soundwire-v1.5.1";
++		reg = <0 0x03230000 0 0x2000>;
++		interrupts = <GIC_SPI 166 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "core";
++		clocks = <&txmacro>;
++		clock-names = "iface";
++		label = "TX";
++		qcom,din-ports = <4>;
++		qcom,dout-ports = <0>;
++
++		qcom,ports-sinterval-low = /bits/ 8 <0x01 0x01 0x03 0x03>;
++		qcom,ports-offset1 = /bits/ 8 <0x00 0x00 0x01 0x01>;
++		qcom,ports-offset2 = /bits/ 8 <0x00 0x00 0x00 0x00>;
++		qcom,ports-block-pack-mode = /bits/ 8 <0xff 0xff 0xff 0xff>;
++		qcom,ports-hstart = /bits/ 8 <0xff 0xff 0xff 0xff>;
++		qcom,ports-hstop = /bits/ 8 <0xff 0xff 0xff 0xff>;
++		qcom,ports-word-length = /bits/ 8 <0xff 0xff 0xff 0xff>;
++		qcom,ports-block-group-count = /bits/ 8 <0xff 0xff 0xff 0xff>;
++		qcom,ports-lane-control = /bits/ 8 <0x01 0x02 0x00 0x00>;
++
++		#sound-dai-cells = <1>;
++		#address-cells = <2>;
++		#size-cells = <0>;
++		status = "okay";
++
++		wcd_tx: wcd9380-tx@0,3 {
++			compatible = "sdw20217010d00";
++			reg = <0 3>;
++			qcom,tx-port-mapping = <2 2 3 4>;
++		};
++	};
++};
++
++&spi2 {
++	pinctrl-0 = <&qup_spi2_default>;
++	pinctrl-names = "default";
++
++	status = "okay";
++
++	irled@0 {
++		compatible = "ir-spi-led";
++		reg = <0>;
++		spi-max-frequency = <19200000>;
++	};
++};
++
++&spi11 {
++	pinctrl-0 = <&qup_spi11_touch_default>;
++	pinctrl-names = "default";
++
++	status = "okay";
++
++	touchscreen@0 {
++		compatible = "xiaomi,odin-fts-spi";
++		reg = <0>;
++		spi-max-frequency = <7000000>;
++
++		pinctrl-0 = <&touch_gpio_default>;
++		pinctrl-names = "default";
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <23 IRQ_TYPE_LEVEL_LOW>;
++		irq-gpios = <&tlmm 23 GPIO_ACTIVE_LOW>;
++		reset-gpios = <&tlmm 22 GPIO_ACTIVE_LOW>;
++
++		vdd-supply = <&pm8350c_l2>;
++		avdd-supply = <&touch_avddsource_vreg>;
++	};
++};
++
++&thermal_zones {
++	conn-thermal {
++		polling-delay-passive = <0>;
++		thermal-sensors = <&pmk8350_adc_tm 4>;
++
++		trips {
++			active-config0 {
++				temperature = <65000>;
++				hysteresis = <4000>;
++				type = "passive";
++			};
++		};
++	};
++
++	cpu-board-thermal {
++		polling-delay-passive = <0>;
++		thermal-sensors = <&pmk8350_adc_tm 2>;
++
++		trips {
++			active-config0 {
++				temperature = <75000>;
++				hysteresis = <4000>;
++				type = "passive";
++			};
++		};
++	};
++
++	flash-thermal {
++		polling-delay-passive = <0>;
++		thermal-sensors = <&pmk8350_adc_tm 1>;
++
++		trips {
++			active-config0 {
++				temperature = <75000>;
++				hysteresis = <4000>;
++				type = "passive";
++			};
++		};
++	};
++
++	modem-pa-thermal {
++		polling-delay-passive = <0>;
++		thermal-sensors = <&pmk8350_adc_tm 7>;
++
++		trips {
++			active-config0 {
++				temperature = <75000>;
++				hysteresis = <4000>;
++				type = "passive";
++			};
++		};
++	};
++
++	quiet-thermal {
++		polling-delay-passive = <0>;
++		thermal-sensors = <&pmk8350_adc_tm 3>;
++
++		trips {
++			active-config0 {
++				temperature = <75000>;
++				hysteresis = <4000>;
++				type = "passive";
++			};
++		};
++	};
++
++	wifi-thermal {
++		polling-delay-passive = <0>;
++		thermal-sensors = <&pmk8350_adc_tm 5>;
++
++		trips {
++			active-config0 {
++				temperature = <75000>;
++				hysteresis = <4000>;
++				type = "passive";
++			};
++		};
++	};
++
++	wireless-thermal {
++		polling-delay-passive = <0>;
++		thermal-sensors = <&pmk8350_adc_tm 6>;
++
++		trips {
++			active-config0 {
++				temperature = <65000>;
++				hysteresis = <4000>;
++				type = "passive";
++			};
++		};
++	};
++
++	xo-thermal {
++		polling-delay-passive = <250>;
++		thermal-sensors = <&pmk8350_adc_tm 0>;
++
++		trips {
++			xo_trip0: xo-alert0 {
++				temperature = <60000>;
++				hysteresis = <2000>;
++				type = "passive";
++			};
++		};
++
++		cooling-maps {
++			map0 {
++				trip = <&xo_trip0>;
++				cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++			};
++		};
++	};
++};
++
++&tlmm {
++	gpio-reserved-ranges = <52 8>; /* Fingerprint SPI and NFC eSE SPI */
++
++	touch_avdd_default: touch-avdd-default-state {
++		pins = "gpio132";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	aw8697_reset_default: aw8697-reset-default-state {
++		pins = "gpio155";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	touch_gpio_default: touch-gpio-default-state {
++		pins = "gpio22", "gpio23";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	qup_spi11_touch_default: qup-spi11-touch-default-state {
++		spi-pins {
++			pins = "gpio48", "gpio49", "gpio50";
++			function = "qup11";
++			drive-strength = <6>;
++			bias-pull-down;
++		};
++
++		cs-pins {
++			pins = "gpio51";
++			function = "qup11";
++			drive-strength = <6>;
++			bias-pull-up;
++		};
++	};
++
++	sde_dsi_gpios: sde-dsi-gpios-state {
++		pins = "gpio24", "gpio42", "gpio83";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	sde_te_active: sde-te-active-state {
++		pins = "gpio82";
++		function = "mdp_vsync";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	bt_en_state: bt-en-state {
++		pins = "gpio65";
++		function = "gpio";
++		drive-strength = <16>;
++		output-low;
++		bias-pull-down;
++	};
++
++	fsa_int_idle: fsa-int-idle-state {
++		pins = "gpio2";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	hall_int_default: hall-int-default-state {
++		pins = "gpio80";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	tert_mi2s_active: tert-mi2s-active-state {
++		sck-pins {
++			pins = "gpio120";
++			function = "mi2s2_sck";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		ws-pins {
++			pins = "gpio122";
++			function = "mi2s2_ws";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		sd0-pins {
++			pins = "gpio121";
++			function = "mi2s2_data0";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		sd1-pins {
++			pins = "gpio124";
++			function = "mi2s2_data1";
++			drive-strength = <8>;
++			bias-disable;
++		};
++	};
++
++	cs35l41_rcv_int_default: cs35l41-rcv-int-default-state {
++		pins = "gpio31";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++		input-enable;
++	};
++
++	cs35l41_spk_int_default: cs35l41-spk-int-default-state {
++		pins = "gpio116";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++		input-enable;
++	};
++
++	spksw_active: spksw-active-state {
++		pins = "gpio35";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++		output-low;
++	};
++
++	nfc_default_state: nfc-default-state {
++		clkreq-pins {
++			pins = "gpio63";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++
++		en-pins {
++			pins = "gpio62";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++
++		fw-pins {
++			pins = "gpio86";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		int-pins {
++			pins = "gpio87";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++	};
++
++	pcie0_default_state: pcie0-default-state {
++		clkreq-pins {
++			pins = "gpio95";
++			function = "pcie0_clkreqn";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++
++		perst-pins {
++			pins = "gpio94";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		wake-pins {
++			pins = "gpio96";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++	};
++
++	pm8008i_int_default: pm8008i-int-default-state {
++		pins = "gpio32";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	pm8008i_reset_default: pm8008i-reset-default-state {
++		pins = "gpio33";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	qup_spi2_default: qup-spi2-default-state {
++		pins = "gpio12", "gpio13", "gpio14", "gpio15";
++		function = "qup2";
++		drive-strength = <6>;
++		bias-disable;
++	};
++
++	qup_uart18_bt: qup-uart18-bt-state {
++		cts-pins {
++			pins = "gpio68";
++			function = "qup18";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		rts-pins {
++			pins = "gpio69";
++			function = "qup18";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		rx-pins {
++			pins = "gpio71";
++			function = "qup18";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		tx-pins {
++			pins = "gpio70";
++			function = "qup18";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++	};
++
++	wlan_en_state: wlan-en-state {
++		pins = "gpio64";
++		function = "gpio";
++		drive-strength = <16>;
++		output-low;
++		bias-pull-down;
++	};
++};
++
++&uart2 {
++	status = "okay";
++};
++
++&uart18 {
++	pinctrl-0 = <&qup_uart18_bt>;
++	pinctrl-names = "default";
++
++	status = "okay";
++
++	bluetooth {
++		compatible = "qcom,wcn6855-bt";
++
++		/* Locally administered address (little-endian: 02:4f:44:49:4e:01) */
++		local-bd-address = [01 4e 49 44 4f 02];
++
++		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
++		vddaon-supply = <&vreg_pmu_aon_0p8>;
++		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
++		vddwlmx-supply = <&vreg_pmu_wlmx_0p8>;
++		vddbtcmx-supply = <&vreg_pmu_btcmx_0p8>;
++		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
++		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
++		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
++
++		max-speed = <115200>;
++	};
++};
++
++&ufs_mem_hc {
++	reset-gpios = <&tlmm 203 GPIO_ACTIVE_LOW>;
++
++	vcc-supply = <&pm8350_l7>;
++	vcc-max-microamp = <800000>;
++	vccq-supply = <&pm8350_l9>;
++	vccq-max-microamp = <900000>;
++
++	status = "okay";
++};
++
++&ufs_mem_phy {
++	vdda-phy-supply = <&pm8350_l5>;
++	vdda-pll-supply = <&pm8350_l6>;
++
++	status = "okay";
++};
++
++&usb_1 {
++	qcom,select-utmi-as-pipe-clk;
++
++	status = "okay";
++};
++
++&usb_1_dwc3 {
++	dr_mode = "peripheral";
++	maximum-speed = "high-speed";
++	phys = <&usb_1_hsphy>;
++	phy-names = "usb2-phy";
++};
++
++&usb_1_dwc3_hs {
++	/delete-property/ remote-endpoint;
++};
++
++&usb_1_dwc3_ss {
++	/delete-property/ remote-endpoint;
++};
++
++&usb_1_hsphy {
++	vdda-pll-supply = <&pm8350_l5>;
++	vdda18-supply = <&pm8350c_l1>;
++	vdda33-supply = <&pm8350_l2>;
++
++	qcom,hs-disconnect-bp = <2156>;
++	qcom,squelch-detector-bp = <1590>;
++	qcom,hs-amplitude-bp = <2000>;
++	qcom,pre-emphasis-duration-bp = <20000>;
++	qcom,pre-emphasis-amplitude-bp = <40000>;
++	qcom,hs-rise-fall-time-bp = <5430>;
++	qcom,hs-crossover-voltage-microvolt = <(-31000)>;
++	qcom,hs-output-impedance-micro-ohms = <6100000>;
++
++	status = "okay";
++};
++
++&usb_1_qmpphy_usb_ss_in {
++	/delete-property/ remote-endpoint;
++};
+--- a/arch/arm64/boot/dts/qcom/sm8350.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8350.dtsi
+@@ -1845,7 +1845,7 @@
+ 				    "ipa-shared",
+ 				    "gsi";
+ 
+-			interrupts-extended = <&intc GIC_SPI 655 IRQ_TYPE_EDGE_RISING>,
++			interrupts-extended = <&intc GIC_SPI 654 IRQ_TYPE_EDGE_RISING>,
+ 					      <&intc GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>,
+ 					      <&ipa_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+ 					      <&ipa_smp2p_in 1 IRQ_TYPE_EDGE_RISING>;
+@@ -4372,7 +4372,7 @@
+ 			};
+ 		};
+ 
+-		cluster1-thermal {
++		cpu-thermal {
+ 			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens0 6>;
+--- a/drivers/bluetooth/btqca.c
++++ b/drivers/bluetooth/btqca.c
+@@ -489,8 +489,14 @@
+ 		rtype = EDL_PATCH_TLV_REQ_CMD;
+ 	}
+ 
++	/*
++	 * With download_mode=3 (QCA_SKIP_EVT_VSE_CC) the earlier segments are
++	 * queued without waiting for events.  At the 115200 bring-up speed the
++	 * whole 200 KiB patch takes ~18 s to drain over UART before the last
++	 * segment can be acknowledged, so allow more than HCI_INIT_TIMEOUT.
++	 */
+ 	skb = __hci_cmd_sync_ev(hdev, EDL_PATCH_CMD_OPCODE, seg_size + 2, cmd,
+-				event_type, HCI_INIT_TIMEOUT);
++				event_type, msecs_to_jiffies(60000));
+ 	if (IS_ERR(skb)) {
+ 		err = PTR_ERR(skb);
+ 		bt_dev_err(hdev, "QCA Failed to send TLV segment (%d)", err);
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -1507,6 +1507,15 @@
+ 		if (!speed)
+ 			return 0;
+ 
++		/* Keep the controller at the initial line speed when that is
++		 * what was requested in DT.  This avoids sending the legacy
++		 * 0xfc48 baud-rate switch command during early bring-up.
++		 */
++		if (speed <= 115200) {
++			host_set_baudrate(hu, speed);
++			return 0;
++		}
++
+ 		/* Disable flow control for wcn3990 to deassert RTS while
+ 		 * changing the baudrate of chip and host.
+ 		 */
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -686,10 +686,22 @@
+ 		 */
+ 		WARN(topology->num_intf > 2,
+ 		     "DSC topology cannot support more than 2 interfaces\n");
+-		if (topology->num_intf >= 2 || dpu_kms->catalog->dsc_count >= 2)
++		/*
++		 * A single interface with a single-slice panel (e.g. Odin K8:
++		 * slice_count == 1, display-topology 1:1:1) must use only one
++		 * DSC encoder.  DSC_MODE_MULTIPLEX divides slice_count by two
++		 * per encoder, which would otherwise program zero active
++		 * slices and stall the command-mode pipeline.
++		 */
++		if (topology->num_intf >= 2 ||
++		    (dpu_kms->catalog->dsc_count >= 2 && dsc->slice_count >= 2))
+ 			topology->num_dsc = 2;
+ 		else
+ 			topology->num_dsc = 1;
++		dev_info(drm_enc->dev->dev,
++			 "topology: intf=%d dsc=%d slice_count=%u catalog_dsc=%d\n",
++			 topology->num_intf, topology->num_dsc,
++			 dsc->slice_count, dpu_kms->catalog->dsc_count);
+ 	}
+ 
+ 	connector = drm_atomic_get_new_connector_for_encoder(state, drm_enc);
+@@ -1960,29 +1972,76 @@
+ 	return 0;
+ }
+ 
++/*
++ * Calculate the number of lines the DSC encoder must buffer before it starts
++ * transmitting.  This follows the SM8350 (DSC 1.2) hardware model used by the
++ * vendor driver (_dce_dsc_initial_line_calc), which accounts for the hardened
++ * encoder pipeline latency and rate-buffer output budget.  The generic mainline
++ * formula underestimates this as 1 line for 1080x2400 10bpc/8bpp command mode,
++ * while the hardware requires 2.
++ */
+ static u32
+ dpu_encoder_dsc_initial_line_calc(struct drm_dsc_config *dsc,
+-				  u32 enc_ip_width)
+-{
+-	int ssm_delay, total_pixels, soft_slice_per_enc;
+-
+-	soft_slice_per_enc = enc_ip_width / dsc->slice_width;
+-
+-	/*
+-	 * minimum number of initial line pixels is a sum of:
+-	 * 1. sub-stream multiplexer delay (83 groups for 8bpc,
+-	 *    91 for 10 bpc) * 3
+-	 * 2. for two soft slice cases, add extra sub-stream multiplexer * 3
+-	 * 3. the initial xmit delay
+-	 * 4. total pipeline delay through the "lock step" of encoder (47)
+-	 * 5. 6 additional pixels as the output of the rate buffer is
+-	 *    48 bits wide
+-	 */
+-	ssm_delay = ((dsc->bits_per_component < 10) ? 84 : 92);
+-	total_pixels = ssm_delay * 3 + dsc->initial_xmit_delay + 47;
+-	if (soft_slice_per_enc > 1)
+-		total_pixels += (ssm_delay * 3);
+-	return DIV_ROUND_UP(total_pixels, dsc->slice_width);
++				  u32 common_mode)
++{
++	int bpc = dsc->bits_per_component;
++	int bpp = dsc->bits_per_pixel >> 4;
++	int num_of_active_ss = dsc->slice_count;
++	bool native_422 = dsc->native_422;
++	bool native_420 = dsc->native_420;
++	/* Hardened core config */
++	int multiplex_mode_enable = 0, split_panel_enable = 0;
++	int rtl_max_bpc = 10, rtl_output_data_width = 64;
++	int pipeline_latency = 28;
++	int container_slice_width, max_muxword_size, max_se_size, max_ssm_delay;
++	int mux_word_size, compress_bpp_group, input_ssm_out_latency;
++	int rtl_num_components, ob_data_width_4comps, ob_data_width_3comps;
++	int ob_data_width, obuf_latency, base_hs_latency, chunk_bits;
++	int output_rate_ratio_complement, output_rate_extra_budget_bits;
++	int multi_hs_c, multi_hs_d, multi_hs_extra_budget_bits;
++	int multi_hs_extra_latency;
++
++	if (common_mode & DSC_MODE_MULTIPLEX)
++		multiplex_mode_enable = 1;
++	if (common_mode & DSC_MODE_SPLIT_PANEL)
++		split_panel_enable = 0; /* vendor quirk: always 0 */
++
++	container_slice_width = native_422 ?
++		dsc->slice_width / 2 : dsc->slice_width;
++	max_muxword_size = (rtl_max_bpc >= 12) ? 64 : 48;
++	max_se_size = 4 * (rtl_max_bpc + 1);
++	max_ssm_delay = max_se_size + max_muxword_size - 1;
++	mux_word_size = (bpc >= 12) ? 64 : 48;
++	compress_bpp_group = native_422 ? (2 * bpp) : bpp;
++	input_ssm_out_latency = pipeline_latency +
++		3 * (max_ssm_delay + 2) * num_of_active_ss;
++	rtl_num_components = (native_420 || native_422) ? 4 : 3;
++	ob_data_width_4comps = (rtl_output_data_width >=
++				(2 * max_muxword_size)) ?
++		rtl_output_data_width : (2 * rtl_output_data_width);
++	ob_data_width_3comps = (rtl_output_data_width >= max_muxword_size) ?
++		rtl_output_data_width : 2 * rtl_output_data_width;
++	ob_data_width = (rtl_num_components == 4) ?
++		ob_data_width_4comps : ob_data_width_3comps;
++	obuf_latency = DIV_ROUND_UP(9 * ob_data_width + mux_word_size,
++				    compress_bpp_group) + 1;
++	base_hs_latency = dsc->initial_xmit_delay +
++		input_ssm_out_latency + obuf_latency;
++	chunk_bits = 8 * dsc->slice_chunk_size;
++	output_rate_ratio_complement = ob_data_width - compress_bpp_group;
++	output_rate_extra_budget_bits =
++		(output_rate_ratio_complement * chunk_bits) >>
++		((ob_data_width == 128) ? 7 : 6);
++	multi_hs_c = split_panel_enable * multiplex_mode_enable;
++	multi_hs_d = (num_of_active_ss > 1) *
++		(ob_data_width > compress_bpp_group);
++	multi_hs_extra_budget_bits = multi_hs_c ? chunk_bits :
++		(multi_hs_d ? chunk_bits : output_rate_extra_budget_bits);
++	multi_hs_extra_latency = DIV_ROUND_UP(multi_hs_extra_budget_bits,
++					      compress_bpp_group);
++
++	return DIV_ROUND_UP(base_hs_latency + multi_hs_extra_latency,
++			    container_slice_width);
+ }
+ 
+ static void dpu_encoder_dsc_pipe_cfg(struct dpu_hw_ctl *ctl,
+@@ -2018,10 +2077,7 @@
+ 	struct dpu_hw_ctl *ctl = enc_master->hw_ctl;
+ 	struct dpu_hw_dsc *hw_dsc[MAX_CHANNELS_PER_ENC];
+ 	struct dpu_hw_pingpong *hw_pp[MAX_CHANNELS_PER_ENC];
+-	int this_frame_slices;
+-	int intf_ip_w, enc_ip_w;
+ 	int dsc_common_mode;
+-	int pic_width;
+ 	u32 initial_lines;
+ 	int num_dsc = 0;
+ 	int i;
+@@ -2035,8 +2091,6 @@
+ 
+ 		num_dsc++;
+ 	}
+-
+-	pic_width = dsc->pic_width;
+ 
+ 	dsc_common_mode = 0;
+ 	if (num_dsc > 1)
+@@ -2046,11 +2100,14 @@
+ 	if (enc_master->intf_mode == INTF_MODE_VIDEO)
+ 		dsc_common_mode |= DSC_MODE_VIDEO;
+ 
+-	this_frame_slices = pic_width / dsc->slice_width;
+-	intf_ip_w = this_frame_slices * dsc->slice_width;
+-
+-	enc_ip_w = intf_ip_w / num_dsc;
+-	initial_lines = dpu_encoder_dsc_initial_line_calc(dsc, enc_ip_w);
++	initial_lines = dpu_encoder_dsc_initial_line_calc(dsc, dsc_common_mode);
++
++	pr_info_once("enc%d dsc: num_dsc=%d mode=0x%x pic=%ux%u slice=%ux%u count=%u chunk=%u bpp=%u bpc=%u initial_lines=%u\n",
++		     DRMID(&dpu_enc->base), num_dsc, dsc_common_mode,
++		     dsc->pic_width, dsc->pic_height, dsc->slice_width,
++		     dsc->slice_height, dsc->slice_count,
++		     dsc->slice_chunk_size, dsc->bits_per_pixel >> 4,
++		     dsc->bits_per_component, initial_lines);
+ 
+ 	for (i = 0; i < num_dsc; i++)
+ 		dpu_encoder_dsc_pipe_cfg(ctl, hw_dsc[i], hw_pp[i],
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+@@ -182,6 +182,20 @@
+ 	}
+ 
+ 	return plane_clk;
++}
++
++/*
++ * Command-mode panels keep the interface in panel self-refresh for most of the
++ * large vertical blanking interval, so the DPU only scans out active lines.
++ * _dpu_plane_calc_clk() still uses vtotal and slightly overestimates the clock
++ * needed by such modes (e.g. 1080x2400@60 with vtotal 7106 computes 460.47 MHz
++ * against a 460 MHz max MDP core clock).  Allow a 1% margin so command-mode
++ * planes are not spuriously split into parallel multirect rectangles or
++ * rejected.
++ */
++static bool _dpu_plane_clk_exceeds_max(u64 plane_clk, u64 max_clk)
++{
++	return plane_clk > max_clk + max_clk / 100;
+ }
+ 
+ /**
+@@ -801,7 +815,8 @@
+ 	}
+ 
+ 	/* max clk check */
+-	if (_dpu_plane_calc_clk(mode, pipe_cfg) > kms->perf.max_core_clk_rate) {
++	if (_dpu_plane_clk_exceeds_max(_dpu_plane_calc_clk(mode, pipe_cfg),
++				       kms->perf.max_core_clk_rate)) {
+ 		DPU_DEBUG_PLANE(pdpu, "plane exceeds max mdp core clk limits\n");
+ 		return -E2BIG;
+ 	}
+@@ -950,7 +965,8 @@
+ 
+ 		/* Split wide rect into 2 rect */
+ 		if ((drm_rect_width(&pipe_cfg->src_rect) > max_linewidth) ||
+-		     _dpu_plane_calc_clk(mode, pipe_cfg) > max_mdp_clk_rate) {
++		    _dpu_plane_clk_exceeds_max(_dpu_plane_calc_clk(mode, pipe_cfg),
++					       max_mdp_clk_rate)) {
+ 
+ 			if (drm_rect_width(&pipe_cfg->src_rect) > 2 * max_linewidth) {
+ 				DPU_DEBUG_PLANE(pdpu, "invalid src " DRM_RECT_FMT " line:%u\n",
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -1917,6 +1917,18 @@
+ 		return ret;
+ 	}
+ 
++	/*
++	 * Vendor quirk for the K8 panel in Xiaomi MIX 4 (vendor panel id
++	 * 0x4b38004202): its DSC 1.1 pre-SCR rate-control table uses
++	 * range_max_qp[0] = 8 instead of the VESA value 4
++	 * (sde_dsc_rc_range_max_qp_nt).
++	 */
++	if (dsc->dsc_version_major == 1 && dsc->dsc_version_minor == 1 &&
++	    dsc->bits_per_component == 10 &&
++	    dsc->bits_per_pixel == (8 << 4) &&
++	    dsc->slice_width == 1080 && dsc->slice_height == 12)
++		dsc->rc_range_params[0].range_max_qp = 8;
++
+ 	dsc->initial_scale_value = drm_dsc_initial_scale_value(dsc);
+ 	dsc->line_buf_depth = dsc->bits_per_component + 1;
+ 
+--- a/drivers/gpu/drm/msm/msm_drv.c
++++ b/drivers/gpu/drm/msm/msm_drv.c
+@@ -5,10 +5,15 @@
+  * Author: Rob Clark <robdclark@gmail.com>
+  */
+ 
++#include <linux/clk.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/fault-inject.h>
+ #include <linux/debugfs.h>
++#include <linux/hwmon.h>
++#include <linux/mm.h>
+ #include <linux/of_address.h>
++#include <linux/sysfs.h>
++#include <linux/thermal.h>
+ #include <linux/uaccess.h>
+ 
+ #include <drm/drm_drv.h>
+@@ -66,11 +71,174 @@
+ 	return separate_gpu_kms;
+ }
+ 
++static int msm_gpu_get_temp(int *val)
++{
++	static const char * const gpu_tz_names[] = {
++		"gpu-top-thermal",
++		"gpu-bottom-thermal",
++	};
++	int temp, max_temp = 0;
++	bool found = false;
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(gpu_tz_names); i++) {
++		struct thermal_zone_device *tz;
++		int ret;
++
++		tz = thermal_zone_get_zone_by_name(gpu_tz_names[i]);
++		if (IS_ERR(tz))
++			continue;
++
++		ret = thermal_zone_get_temp(tz, &temp);
++		if (ret)
++			continue;
++
++		if (!found || temp > max_temp)
++			max_temp = temp;
++		found = true;
++	}
++
++	if (!found)
++		return -ENODATA;
++
++	*val = max_temp;
++	return 0;
++}
++
++static umode_t msm_gpu_hwmon_is_visible(const void *drvdata,
++					enum hwmon_sensor_types type,
++					u32 attr, int channel)
++{
++	if (type == hwmon_temp && attr == hwmon_temp_input)
++		return 0444;
++
++	return 0;
++}
++
++static int msm_gpu_hwmon_read(struct device *dev,
++			      enum hwmon_sensor_types type,
++			      u32 attr, int channel, long *val)
++{
++	int temp;
++	int ret;
++
++	if (type != hwmon_temp || attr != hwmon_temp_input)
++		return -EOPNOTSUPP;
++
++	ret = msm_gpu_get_temp(&temp);
++	if (ret)
++		return ret;
++
++	*val = temp;
++	return 0;
++}
++
++static const struct hwmon_ops msm_gpu_hwmon_ops = {
++	.is_visible = msm_gpu_hwmon_is_visible,
++	.read = msm_gpu_hwmon_read,
++};
++
++static const struct hwmon_channel_info * const msm_gpu_hwmon_info[] = {
++	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT),
++	NULL
++};
++
++static const struct hwmon_chip_info msm_gpu_hwmon_chip_info = {
++	.ops = &msm_gpu_hwmon_ops,
++	.info = msm_gpu_hwmon_info,
++};
++
++static ssize_t freq1_input_show(struct device *dev,
++				struct device_attribute *attr, char *buf)
++{
++	struct msm_drm_private *priv = dev_get_drvdata(dev);
++	struct msm_gpu *gpu = priv ? priv->gpu : NULL;
++	unsigned long freq = 0;
++
++	if (gpu) {
++		if (gpu->funcs->gpu_get_freq)
++			freq = gpu->funcs->gpu_get_freq(gpu);
++		else if (gpu->core_clk)
++			freq = clk_get_rate(gpu->core_clk);
++	}
++
++	return sysfs_emit(buf, "%lu\n", freq);
++}
++static DEVICE_ATTR_RO(freq1_input);
++
++static struct attribute *msm_gpu_hwmon_attrs[] = {
++	&dev_attr_freq1_input.attr,
++	NULL
++};
++
++static const struct attribute_group msm_gpu_hwmon_group = {
++	.attrs = msm_gpu_hwmon_attrs,
++};
++
++static const struct attribute_group *msm_gpu_hwmon_groups[] = {
++	&msm_gpu_hwmon_group,
++	NULL
++};
++
++static ssize_t gpu_busy_percent_show(struct device *dev,
++				     struct device_attribute *attr, char *buf)
++{
++	struct msm_drm_private *priv = dev_get_drvdata(dev);
++
++	if (!priv || !priv->gpu)
++		return sysfs_emit(buf, "0\n");
++
++	return sysfs_emit(buf, "%u\n", msm_devfreq_get_busy_percent(priv->gpu));
++}
++static DEVICE_ATTR_RO(gpu_busy_percent);
++
++static ssize_t mem_info_vram_used_show(struct device *dev,
++				       struct device_attribute *attr, char *buf)
++{
++	struct msm_drm_private *priv = dev_get_drvdata(dev);
++
++	if (!priv)
++		return sysfs_emit(buf, "0\n");
++
++	return sysfs_emit(buf, "%llu\n",
++			  (unsigned long long)atomic64_read(&priv->total_mem));
++}
++static DEVICE_ATTR_RO(mem_info_vram_used);
++
++static ssize_t mem_info_vram_total_show(struct device *dev,
++					struct device_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%llu\n",
++			  (unsigned long long)totalram_pages() * PAGE_SIZE);
++}
++static DEVICE_ATTR_RO(mem_info_vram_total);
++
++static struct attribute *msm_gpu_sysfs_attrs[] = {
++	&dev_attr_gpu_busy_percent.attr,
++	&dev_attr_mem_info_vram_used.attr,
++	&dev_attr_mem_info_vram_total.attr,
++	NULL
++};
++
++static const struct attribute_group msm_gpu_sysfs_group = {
++	.attrs = msm_gpu_sysfs_attrs,
++};
++
+ static int msm_drm_uninit(struct device *dev, const struct component_ops *gpu_ops)
+ {
+ 	struct platform_device *pdev = to_platform_device(dev);
+ 	struct msm_drm_private *priv = platform_get_drvdata(pdev);
+ 	struct drm_device *ddev = priv->dev;
++
++	if (priv->gpu_hwmon) {
++		hwmon_device_unregister(priv->gpu_hwmon);
++		priv->gpu_hwmon = NULL;
++	}
++
++	if (priv->gpu_sysfs_created) {
++		sysfs_remove_group(&dev->kobj, &msm_gpu_sysfs_group);
++		priv->gpu_sysfs_created = false;
++	}
+ 
+ 	/*
+ 	 * Shutdown the hw if we're far enough along where things might be on.
+@@ -177,6 +345,21 @@
+ 
+ 	if (priv->kms_init)
+ 		msm_drm_kms_post_init(dev);
++
++	if (!sysfs_create_group(&dev->kobj, &msm_gpu_sysfs_group))
++		priv->gpu_sysfs_created = true;
++	else
++		dev_dbg(dev, "failed to create GPU sysfs attributes\n");
++
++	priv->gpu_hwmon = hwmon_device_register_with_info(dev, "adreno",
++							  priv,
++							  &msm_gpu_hwmon_chip_info,
++							  msm_gpu_hwmon_groups);
++	if (IS_ERR(priv->gpu_hwmon)) {
++		dev_dbg(dev, "failed to register GPU hwmon: %ld\n",
++			PTR_ERR(priv->gpu_hwmon));
++		priv->gpu_hwmon = NULL;
++	}
+ 
+ 	return 0;
+ 
+--- a/drivers/gpu/drm/msm/msm_drv.h
++++ b/drivers/gpu/drm/msm/msm_drv.h
+@@ -201,6 +201,12 @@
+ 	 * @fault_stall_lock.
+ 	 */
+ 	bool stall_enabled;
++
++	/** @gpu_hwmon: GPU hwmon device for temperature/frequency reporting */
++	struct device *gpu_hwmon;
++
++	/** @gpu_sysfs_created: Whether GPU sysfs attributes are registered */
++	bool gpu_sysfs_created;
+ };
+ 
+ const struct msm_format *mdp_get_format(struct msm_kms *kms, uint32_t format, uint64_t modifier);
+--- a/drivers/gpu/drm/msm/msm_gpu.h
++++ b/drivers/gpu/drm/msm/msm_gpu.h
+@@ -166,6 +166,9 @@
+ 
+ 	/** @suspended: tracks if we're suspended */
+ 	bool suspended;
++
++	/** @busy_percent: Last sampled GPU busy percentage (0-100) */
++	unsigned int busy_percent;
+ };
+ 
+ struct msm_gpu {
+@@ -735,6 +738,7 @@
+ void msm_devfreq_boost(struct msm_gpu *gpu, unsigned factor);
+ void msm_devfreq_active(struct msm_gpu *gpu);
+ void msm_devfreq_idle(struct msm_gpu *gpu);
++unsigned int msm_devfreq_get_busy_percent(struct msm_gpu *gpu);
+ 
+ int msm_gpu_hw_init(struct msm_gpu *gpu);
+ 
+--- a/drivers/gpu/drm/msm/msm_gpu_devfreq.c
++++ b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+@@ -91,6 +91,7 @@
+ 	df->time = time;
+ 
+ 	if (df->suspended) {
++		df->busy_percent = 0;
+ 		mutex_unlock(&df->lock);
+ 		status->busy_time = 0;
+ 		return 0;
+@@ -99,8 +100,6 @@
+ 	busy_cycles = gpu->funcs->gpu_busy(gpu, &sample_rate);
+ 	busy_time = busy_cycles - df->busy_cycles;
+ 	df->busy_cycles = busy_cycles;
+-
+-	mutex_unlock(&df->lock);
+ 
+ 	busy_time *= USEC_PER_SEC;
+ 	busy_time = div64_ul(busy_time, sample_rate);
+@@ -108,6 +107,15 @@
+ 		busy_time = ~0LU;
+ 
+ 	status->busy_time = busy_time;
++
++	if (status->total_time)
++		df->busy_percent = min_t(u64,
++					 div64_u64(busy_time * 100, status->total_time),
++					 100);
++	else
++		df->busy_percent = 0;
++
++	mutex_unlock(&df->lock);
+ 
+ 	return 0;
+ }
+@@ -236,6 +244,7 @@
+ 	mutex_lock(&df->lock);
+ 	df->busy_cycles = gpu->funcs->gpu_busy(gpu, &sample_rate);
+ 	df->time = ktime_get();
++	df->busy_percent = 0;
+ 	df->suspended = false;
+ 	mutex_unlock(&df->lock);
+ 
+@@ -251,12 +260,28 @@
+ 
+ 	mutex_lock(&df->lock);
+ 	df->suspended = true;
++	df->busy_percent = 0;
+ 	mutex_unlock(&df->lock);
+ 
+ 	devfreq_suspend_device(df->devfreq);
+ 
+ 	cancel_idle_work(df);
+ 	cancel_boost_work(df);
++}
++
++unsigned int msm_devfreq_get_busy_percent(struct msm_gpu *gpu)
++{
++	struct msm_gpu_devfreq *df = &gpu->devfreq;
++	unsigned int percent;
++
++	if (!has_devfreq(gpu))
++		return 0;
++
++	mutex_lock(&df->lock);
++	percent = df->suspended ? 0 : df->busy_percent;
++	mutex_unlock(&df->lock);
++
++	return percent;
+ }
+ 
+ static void msm_devfreq_boost_work(struct kthread_work *work)
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -1417,4 +1417,15 @@
+ 	  Say Y here if you want to enable support for the Xinpeng
+ 	  XPP055C272 controller for 720x1280 LCD panels with MIPI/RGB/SPI
+ 	  system interfaces.
++
++config DRM_PANEL_XIAOMI_K8
++	tristate "Xiaomi MIX 4 (odin) K8 1080x2400 DSC DSI panel"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	select DRM_DISPLAY_DSC_HELPER
++	select DRM_DISPLAY_HELPER
++	help
++	  Say Y here to enable the Xiaomi MIX 4 (odin) K8_42_02_0A
++	  1080x2400 command-mode AMOLED DSI panel with VESA DSC.
+ endmenu
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -137,3 +137,4 @@
+ obj-$(CONFIG_DRM_PANEL_VISIONOX_R66451) += panel-visionox-r66451.o
+ obj-$(CONFIG_DRM_PANEL_WIDECHIPS_WS2401) += panel-widechips-ws2401.o
+ obj-$(CONFIG_DRM_PANEL_XINPENG_XPP055C272) += panel-xinpeng-xpp055c272.o
++obj-$(CONFIG_DRM_PANEL_XIAOMI_K8) += panel-xiaomi-k8.o
+--- /dev/null
++++ b/drivers/gpu/drm/panel/panel-xiaomi-k8-cmds.h
+@@ -0,0 +1,117 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Auto-generated by scripts/gen_k8_panel_cmds.py from the stock Odin DTB
++ * (qcom,mdss_dsi_k8_42_02_0a_dsc_cmd, timing@0 60 Hz on-command).
++ * Do not edit by hand.
++ */
++#ifndef _PANEL_XIAOMI_K8_CMDS_H
++#define _PANEL_XIAOMI_K8_CMDS_H
++
++#define K8_INIT_CMD_MAX_LEN 44
++
++static const struct k8_dsi_cmd k8_init_cmds[] = {
++	/*   0 */ { .len =  2, .wait_ms =  0, .data = { 0x99, 0x10 } },
++	/*   1 */ { .len =  2, .wait_ms =  0, .data = { 0x90, 0x01 } },
++	/*   2 */ { .len = 19, .wait_ms =  0, .data = { 0x91, 0xab, 0x28, 0x00, 0x0c, 0xc2, 0x00, 0x03, 0x1c, 0x01, 0x7e, 0x00, 0x0f, 0x08, 0xbb, 0x04, 0x3d, 0x10, 0xf0 } },
++	/*   3 */ { .len =  2, .wait_ms =  0, .data = { 0x03, 0x01 } },
++	/*   4 */ { .len =  2, .wait_ms =  0, .data = { 0x2c, 0x00 } },
++	/*   5 */ { .len =  5, .wait_ms =  0, .data = { 0x51, 0x00, 0x00, 0x00, 0x00 } },
++	/*   6 */ { .len =  2, .wait_ms =  0, .data = { 0x35, 0x00 } },
++	/*   7 */ { .len =  5, .wait_ms =  0, .data = { 0x2a, 0x00, 0x00, 0x04, 0x37 } },
++	/*   8 */ { .len =  5, .wait_ms =  0, .data = { 0x2b, 0x00, 0x00, 0x09, 0x5f } },
++	/*   9 */ { .len =  2, .wait_ms =  0, .data = { 0x53, 0x20 } },
++	/*  10 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x02 } },
++	/*  11 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x03 } },
++	/*  12 */ { .len =  2, .wait_ms =  0, .data = { 0xbf, 0x02 } },
++	/*  13 */ { .len =  2, .wait_ms =  0, .data = { 0x2f, 0x01 } },
++	/*  14 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x01 } },
++	/*  15 */ { .len =  8, .wait_ms =  0, .data = { 0xc3, 0x9b, 0x01, 0x92, 0xd0, 0x20, 0x01, 0x00 } },
++	/*  16 */ { .len =  3, .wait_ms =  0, .data = { 0xcd, 0x05, 0x61 } },
++	/*  17 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x01 } },
++	/*  18 */ { .len =  4, .wait_ms =  0, .data = { 0xd2, 0x00, 0x00, 0x11 } },
++	/*  19 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x06 } },
++	/*  20 */ { .len =  2, .wait_ms =  0, .data = { 0xd2, 0x05 } },
++	/*  21 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x0f } },
++	/*  22 */ { .len =  2, .wait_ms =  0, .data = { 0xd2, 0x00 } },
++	/*  23 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x09 } },
++	/*  24 */ { .len =  3, .wait_ms =  0, .data = { 0xd2, 0x00, 0x00 } },
++	/*  25 */ { .len =  2, .wait_ms =  0, .data = { 0xce, 0x00 } },
++	/*  26 */ { .len =  5, .wait_ms =  0, .data = { 0xff, 0xaa, 0x55, 0xa5, 0x80 } },
++	/*  27 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x61 } },
++	/*  28 */ { .len =  2, .wait_ms =  0, .data = { 0xf3, 0x80 } },
++	/*  29 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x00 } },
++	/*  30 */ { .len =  2, .wait_ms =  0, .data = { 0xc0, 0x4e } },
++	/*  31 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x05 } },
++	/*  32 */ { .len =  2, .wait_ms =  0, .data = { 0xbe, 0x88 } },
++	/*  33 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x08 } },
++	/*  34 */ { .len =  2, .wait_ms =  0, .data = { 0xb5, 0x32 } },
++	/*  35 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x0b } },
++	/*  36 */ { .len =  4, .wait_ms =  0, .data = { 0xb5, 0x33, 0x23, 0x2b } },
++	/*  37 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x04 } },
++	/*  38 */ { .len =  2, .wait_ms =  0, .data = { 0xcb, 0x06 } },
++	/*  39 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x00 } },
++	/*  40 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x29 } },
++	/*  41 */ { .len =  2, .wait_ms =  0, .data = { 0xd9, 0x00 } },
++	/*  42 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x01 } },
++	/*  43 */ { .len =  2, .wait_ms =  0, .data = { 0xd9, 0x80 } },
++	/*  44 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x07 } },
++	/*  45 */ { .len =  3, .wait_ms =  0, .data = { 0xb2, 0x07, 0xff } },
++	/*  46 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x17 } },
++	/*  47 */ { .len =  3, .wait_ms =  0, .data = { 0xb2, 0x0f, 0xff } },
++	/*  48 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x07 } },
++	/*  49 */ { .len =  2, .wait_ms =  0, .data = { 0xc0, 0x05 } },
++	/*  50 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x00 } },
++	/*  51 */ { .len = 44, .wait_ms =  0, .data = { 0xc9, 0x21, 0x00, 0x27, 0xd9, 0x27, 0xd9, 0x00, 0x00, 0x3f, 0xe0, 0x8e, 0xc6, 0x3f, 0xe0, 0x8e, 0xc6, 0x80, 0x06, 0x33, 0xd5, 0xf1, 0x00, 0x16, 0x13, 0x00, 0x7b, 0x78, 0x33, 0xd0, 0x27, 0xd9, 0x0f, 0x9b, 0x9b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++	/*  52 */ { .len = 44, .wait_ms =  0, .data = { 0xca, 0x27, 0x00, 0x27, 0xd9, 0x27, 0xd9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3f, 0xe0, 0x8e, 0xc6, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7c, 0x13, 0x00, 0xe1, 0x78, 0x33, 0xd0, 0x00, 0x00, 0x03, 0x65, 0x9b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++	/*  53 */ { .len = 44, .wait_ms =  0, .data = { 0xcb, 0x2d, 0x00, 0x27, 0xd9, 0x27, 0xd9, 0x00, 0x00, 0x3f, 0xe0, 0x8e, 0xc6, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x79, 0x00, 0x7b, 0xde, 0x33, 0x70, 0x00, 0x00, 0x0c, 0x9b, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++	/*  54 */ { .len = 44, .wait_ms =  0, .data = { 0xcc, 0x2b, 0x00, 0x27, 0xd9, 0x27, 0xd9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x7f, 0xf9, 0xcc, 0x2a, 0x0f, 0x00, 0x7c, 0x79, 0x00, 0xe1, 0xde, 0x33, 0x7f, 0xd8, 0x27, 0x00, 0x65, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++	/*  55 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x05 } },
++	/*  56 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x06 } },
++	/*  57 */ { .len =  3, .wait_ms =  0, .data = { 0xec, 0x00, 0xff } },
++	/*  58 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x00 } },
++	/*  59 */ { .len =  2, .wait_ms =  0, .data = { 0xc5, 0x10 } },
++	/*  60 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x00 } },
++	/*  61 */ { .len =  3, .wait_ms =  0, .data = { 0xc0, 0x4e, 0xf3 } },
++	/*  62 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x02 } },
++	/*  63 */ { .len =  2, .wait_ms =  0, .data = { 0xc0, 0x21 } },
++	/*  64 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x04 } },
++	/*  65 */ { .len =  2, .wait_ms =  0, .data = { 0xc2, 0x14 } },
++	/*  66 */ { .len =  2, .wait_ms =  0, .data = { 0xb1, 0x03 } },
++	/*  67 */ { .len =  2, .wait_ms =  0, .data = { 0xb2, 0x00 } },
++	/*  68 */ { .len =  4, .wait_ms =  0, .data = { 0xb8, 0x0f, 0x00, 0x00 } },
++	/*  69 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x03 } },
++	/*  70 */ { .len =  4, .wait_ms =  0, .data = { 0xb8, 0x07, 0x70, 0x00 } },
++	/*  71 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x01 } },
++	/*  72 */ { .len =  2, .wait_ms =  0, .data = { 0xc7, 0xff } },
++	/*  73 */ { .len =  4, .wait_ms =  0, .data = { 0xb7, 0x00, 0x40, 0x04 } },
++	/*  74 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x0b } },
++	/*  75 */ { .len =  2, .wait_ms =  0, .data = { 0xca, 0xff } },
++	/*  76 */ { .len =  6, .wait_ms =  0, .data = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x08 } },
++	/*  77 */ { .len =  7, .wait_ms =  0, .data = { 0xc1, 0xa7, 0x00, 0x3b, 0x81, 0x90, 0x1e } },
++	/*  78 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x06 } },
++	/*  79 */ { .len =  8, .wait_ms =  0, .data = { 0xc1, 0x64, 0x89, 0xa4, 0xbb, 0xcf, 0xe1, 0xf1 } },
++	/*  80 */ { .len = 16, .wait_ms =  0, .data = { 0xc2, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00 } },
++	/*  81 */ { .len = 13, .wait_ms =  0, .data = { 0xc3, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00 } },
++	/*  82 */ { .len = 12, .wait_ms =  0, .data = { 0xc4, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x04, 0x00 } },
++	/*  83 */ { .len = 10, .wait_ms =  0, .data = { 0xc5, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00, 0x88, 0x00, 0x00 } },
++	/*  84 */ { .len =  2, .wait_ms =  0, .data = { 0xc6, 0x11 } },
++	/*  85 */ { .len =  9, .wait_ms =  0, .data = { 0xc7, 0x50, 0x50, 0x60, 0x70, 0x70, 0x80, 0x80, 0x80 } },
++	/*  86 */ { .len =  9, .wait_ms =  0, .data = { 0xc8, 0x50, 0x50, 0x60, 0x70, 0x80, 0x80, 0xa0, 0xa0 } },
++	/*  87 */ { .len =  9, .wait_ms =  0, .data = { 0xc9, 0x20, 0x20, 0x30, 0x40, 0x50, 0x70, 0xb0, 0xb0 } },
++	/*  88 */ { .len = 15, .wait_ms =  0, .data = { 0xca, 0x00, 0x14, 0x27, 0x00, 0x4e, 0x9d, 0x21, 0x3b, 0x74, 0xb8, 0xb0, 0x3e, 0x0f, 0xff } },
++	/*  89 */ { .len = 15, .wait_ms =  0, .data = { 0xcb, 0x00, 0x13, 0x25, 0x00, 0x4a, 0x95, 0x21, 0x29, 0x52, 0xa8, 0x42, 0x94, 0x0f, 0xff } },
++	/*  90 */ { .len = 15, .wait_ms =  0, .data = { 0xcd, 0x00, 0x0f, 0x1f, 0x00, 0x3d, 0x7a, 0x10, 0xf5, 0xea, 0xcb, 0x5c, 0x69, 0x0f, 0xff } },
++	/*  91 */ { .len = 16, .wait_ms =  0, .data = { 0xce, 0x22, 0x00, 0x00, 0x22, 0x00, 0x00, 0x22, 0x00, 0x00, 0x22, 0x00, 0x00, 0x22, 0x00, 0x00 } },
++	/*  92 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x0f } },
++	/*  93 */ { .len = 13, .wait_ms =  0, .data = { 0xce, 0x22, 0x00, 0x00, 0x22, 0x00, 0x00, 0x22, 0x00, 0x00, 0x22, 0x00, 0x00 } },
++	/*  94 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x1b } },
++	/*  95 */ { .len = 28, .wait_ms =  0, .data = { 0xce, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff } },
++	/*  96 */ { .len = 21, .wait_ms =  0, .data = { 0xcf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff } },
++	/*  97 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x22 } },
++	/*  98 */ { .len = 10, .wait_ms =  0, .data = { 0xd0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++	/*  99 */ { .len =  3, .wait_ms =  0, .data = { 0xd2, 0x00, 0x01 } },
++	/* 100 */ { .len =  2, .wait_ms =  0, .data = { 0x6f, 0x02 } },
++	/* 101 */ { .len = 10, .wait_ms =  0, .data = { 0xd2, 0x10, 0x00, 0x87, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00 } },
++};
++
++#endif /* _PANEL_XIAOMI_K8_CMDS_H */
+--- /dev/null
++++ b/drivers/gpu/drm/panel/panel-xiaomi-k8.c
+@@ -0,0 +1,409 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Xiaomi MIX 4 (odin) K8_42_02_0A 1080x2400 DSC command-mode AMOLED panel.
++ *
++ * Panel timing and init sequence come from the vendor DTB node
++ * qcom,mdss_dsi_k8_42_02_0a_dsc_cmd (timing@0, 60 Hz).  DSC: 1080x12 slices,
++ * 10 bpc input, 8 bpp, block prediction, 1:1 topology on DSI0.
++ */
++
++#include <linux/backlight.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++
++#include <drm/display/drm_dsc.h>
++#include <drm/display/drm_dsc_helper.h>
++#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_panel.h>
++#include <drm/drm_probe_helper.h>
++
++#include <video/mipi_display.h>
++
++struct k8_dsi_cmd {
++	u8 len;
++	u8 wait_ms;
++	u8 data[44];
++};
++
++#include "panel-xiaomi-k8-cmds.h"
++
++#define K8_NUM_SUPPLIES 3
++
++struct k8_panel {
++	struct drm_panel panel;
++	struct mipi_dsi_device *dsi;
++	struct regulator_bulk_data supplies[K8_NUM_SUPPLIES];
++	struct gpio_desc *reset_gpio;
++	struct backlight_device *backlight;
++};
++
++static inline struct k8_panel *to_k8_panel(struct drm_panel *panel)
++{
++	return container_of(panel, struct k8_panel, panel);
++}
++
++static int k8_power_on(struct k8_panel *ctx)
++{
++	int i, ret;
++
++	for (i = 0; i < K8_NUM_SUPPLIES; i++) {
++		ret = regulator_enable(ctx->supplies[i].consumer);
++		if (ret) {
++			dev_err(ctx->panel.dev, "failed to enable %s: %d\n",
++				ctx->supplies[i].supply, ret);
++			while (--i >= 0)
++				regulator_disable(ctx->supplies[i].consumer);
++			return ret;
++		}
++		/* Vendor supply entries use 2 ms post-on-sleep. */
++		usleep_range(2000, 2100);
++	}
++	return 0;
++}
++
++static void k8_power_off(struct k8_panel *ctx)
++{
++	int i;
++
++	for (i = K8_NUM_SUPPLIES - 1; i >= 0; i--) {
++		usleep_range(2000, 2100);
++		regulator_disable(ctx->supplies[i].consumer);
++	}
++}
++
++/* Vendor qcom,mdss-dsi-reset-sequence = <0 10 1 10 0 1 1 10> (ms). */
++static void k8_reset(struct k8_panel *ctx)
++{
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	usleep_range(10000, 11000);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	usleep_range(10000, 11000);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	usleep_range(1000, 2000);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	usleep_range(10000, 11000);
++}
++
++/*
++ * Vendor on-command stream uses DCS long writes (0x39) for every init
++ * command, including the two-byte "reg, value" commands.  The generic
++ * mipi_dsi_dcs_write_buffer() helper turns a 2-byte transfer into a 0x15
++ * short-write-with-parameter packet, which does not match the vendor wire
++ * format, so issue the raw 0x39 message directly through the DSI host.
++ */
++static int k8_dcs_long_write(struct mipi_dsi_device *dsi, const u8 *data, size_t len)
++{
++	struct mipi_dsi_msg msg = {
++		.channel = dsi->channel,
++		.type = MIPI_DSI_DCS_LONG_WRITE,
++		.tx_len = len,
++		.tx_buf = data,
++	};
++	ssize_t ret;
++
++	if (dsi->mode_flags & MIPI_DSI_MODE_LPM)
++		msg.flags |= MIPI_DSI_MSG_USE_LPM;
++
++	ret = dsi->host->ops->transfer(dsi->host, &msg);
++	return ret < 0 ? ret : 0;
++}
++
++static int k8_send_init_cmds(struct k8_panel *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	size_t i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(k8_init_cmds); i++) {
++		const struct k8_dsi_cmd *cmd = &k8_init_cmds[i];
++
++		ret = k8_dcs_long_write(dsi, cmd->data, cmd->len);
++		if (ret) {
++			dev_err(&dsi->dev, "init cmd %zu (0x%02x) failed: %d\n",
++				i, cmd->data[0], ret);
++			return ret;
++		}
++		if (cmd->wait_ms)
++			msleep(cmd->wait_ms);
++	}
++	return 0;
++}
++
++static int k8_dcs_short_write(struct mipi_dsi_device *dsi, u8 cmd)
++{
++	ssize_t ret = mipi_dsi_dcs_write_buffer(dsi, &cmd, 1);
++
++	return ret < 0 ? ret : 0;
++}
++
++static int k8_prepare(struct drm_panel *panel)
++{
++	struct k8_panel *ctx = to_k8_panel(panel);
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	int ret;
++
++	ret = k8_power_on(ctx);
++	if (ret)
++		return ret;
++
++	k8_reset(ctx);
++
++	/* Vendor sends the whole init sequence in LP mode. */
++	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++	dev_info(&dsi->dev, "prepare: power on + reset done, sending %zu init cmds\n",
++		 ARRAY_SIZE(k8_init_cmds));
++	ret = k8_send_init_cmds(ctx);
++	if (ret) {
++		dev_err(&dsi->dev, "prepare: init cmds failed: %d\n", ret);
++		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++		k8_power_off(ctx);
++		return ret;
++	}
++
++	ret = mipi_dsi_compression_mode(dsi, true);
++	dev_info(&dsi->dev, "prepare: init cmds sent, compression_mode ret=%d\n",
++		 ret);
++	return 0;
++}
++
++static int k8_enable(struct drm_panel *panel)
++{
++	struct k8_panel *ctx = to_k8_panel(panel);
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct drm_dsc_picture_parameter_set pps;
++	int ret;
++
++	if (!dsi->dsc) {
++		dev_err(&dsi->dev, "DSC not configured\n");
++		return -ENODEV;
++	}
++
++	dev_info(&dsi->dev,
++		 "enable: dsc %ux%u slice_count=%u bpc=%u bpp=%u chunk=%u xmit=%u dec=%u linebuf=%u rc_max_qp0=%u\n",
++		 dsi->dsc->slice_width, dsi->dsc->slice_height,
++		 dsi->dsc->slice_count, dsi->dsc->bits_per_component,
++		 dsi->dsc->bits_per_pixel >> 4, dsi->dsc->slice_chunk_size,
++		 dsi->dsc->initial_xmit_delay, dsi->dsc->initial_dec_delay,
++		 dsi->dsc->line_buf_depth,
++		 dsi->dsc->rc_range_params[0].range_max_qp);
++
++	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++	drm_dsc_pps_payload_pack(&pps, dsi->dsc);
++	dev_info(&dsi->dev, "enable: pps %*ph\n", 16, &pps);
++	ret = mipi_dsi_picture_parameter_set(dsi, &pps);
++	if (ret) {
++		dev_err(&dsi->dev, "failed to send PPS: %d\n", ret);
++		return ret;
++	}
++
++	ret = k8_dcs_short_write(dsi, MIPI_DCS_EXIT_SLEEP_MODE);
++	if (ret) {
++		dev_err(&dsi->dev, "failed to exit sleep: %d\n", ret);
++		return ret;
++	}
++	usleep_range(80000, 81000);	/* vendor wait = 80 ms */
++
++	ret = k8_dcs_short_write(dsi, MIPI_DCS_SET_DISPLAY_ON);
++	if (ret) {
++		dev_err(&dsi->dev, "failed to set display on: %d\n", ret);
++		return ret;
++	}
++	usleep_range(20000, 21000);
++
++	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
++	dev_info(&dsi->dev, "enable: PPS + sleep-out + display-on succeeded\n");
++	return 0;
++}
++
++static int k8_disable(struct drm_panel *panel)
++{
++	struct k8_panel *ctx = to_k8_panel(panel);
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	int ret;
++
++	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++	ret = k8_dcs_short_write(dsi, MIPI_DCS_SET_DISPLAY_OFF);
++	if (ret)
++		dev_err(&dsi->dev, "failed to set display off: %d\n", ret);
++	msleep(100);		/* vendor off-command wait = 100 ms */
++	ret = k8_dcs_short_write(dsi, MIPI_DCS_ENTER_SLEEP_MODE);
++	if (ret)
++		dev_err(&dsi->dev, "failed to enter sleep: %d\n", ret);
++	msleep(120);
++	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
++	return 0;
++}
++
++static int k8_unprepare(struct drm_panel *panel)
++{
++	struct k8_panel *ctx = to_k8_panel(panel);
++
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	k8_power_off(ctx);
++	return 0;
++}
++
++/*
++ * Timing@0 (60 Hz): 1150 x 7106 total, 1080x2400 active, 490.314 MHz pixel
++ * clock.  Vendor panel-clockrate is 1.1 GHz DSI; with 10 bpc DSC -> 8 bpp
++ * and RGB101010 input, mainline computes ~1.14 Gbps per lane.
++ */
++static const struct drm_display_mode k8_mode = {
++	.clock = 490314,
++	.hdisplay = 1080,
++	.hsync_start = 1080 + 40,
++	.hsync_end = 1080 + 40 + 10,
++	.htotal = 1080 + 40 + 10 + 20,
++	.vdisplay = 2400,
++	.vsync_start = 2400 + 2704,
++	.vsync_end = 2400 + 2704 + 2,
++	.vtotal = 2400 + 2704 + 2 + 2000,
++	.width_mm = 695,
++	.height_mm = 1545,
++	.type = DRM_MODE_TYPE_DRIVER,
++};
++
++static int k8_get_modes(struct drm_panel *panel,
++			struct drm_connector *connector)
++{
++	int ret;
++
++	ret = drm_connector_helper_get_modes_fixed(connector, &k8_mode);
++	return ret < 0 ? ret : 1;
++}
++
++static const struct drm_panel_funcs k8_panel_funcs = {
++	.prepare = k8_prepare,
++	.unprepare = k8_unprepare,
++	.enable = k8_enable,
++	.disable = k8_disable,
++	.get_modes = k8_get_modes,
++};
++
++static int k8_bl_update_status(struct backlight_device *bl)
++{
++	struct mipi_dsi_device *dsi = bl_get_data(bl);
++	u16 brightness = backlight_get_brightness(bl);
++
++	return mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
++}
++
++static const struct backlight_ops k8_bl_ops = {
++	.update_status = k8_bl_update_status,
++};
++
++static struct backlight_device *k8_create_backlight(struct k8_panel *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct device *dev = &dsi->dev;
++	const struct backlight_properties props = {
++		.type = BACKLIGHT_RAW,
++		.brightness = 4095,
++		.max_brightness = 4095,
++	};
++
++	return devm_backlight_device_register(dev, dev_name(dev), dev, dsi,
++					      &k8_bl_ops, &props);
++}
++
++static int k8_probe(struct mipi_dsi_device *dsi)
++{
++	struct device *dev = &dsi->dev;
++	struct k8_panel *ctx;
++	struct drm_dsc_config *dsc;
++	int ret;
++
++	ctx = devm_drm_panel_alloc(dev, struct k8_panel, panel,
++				   &k8_panel_funcs, DRM_MODE_CONNECTOR_DSI);
++	if (IS_ERR(ctx))
++		return PTR_ERR(ctx);
++
++	dsc = devm_kzalloc(dev, sizeof(*dsc), GFP_KERNEL);
++	if (!dsc)
++		return -ENOMEM;
++
++	dsc->dsc_version_major = 0x1;
++	dsc->dsc_version_minor = 0x1;
++	dsc->slice_height = 12;
++	dsc->slice_width = 1080;
++	dsc->slice_count = 1;
++	dsc->bits_per_component = 10;
++	dsc->bits_per_pixel = 8 << 4;
++	dsc->block_pred_enable = true;
++	dsi->dsc = dsc;
++
++	ctx->supplies[0].supply = "vddio";
++	ctx->supplies[1].supply = "vddd";
++	ctx->supplies[2].supply = "avdd";
++	ret = devm_regulator_bulk_get(dev, K8_NUM_SUPPLIES, ctx->supplies);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to get regulators\n");
++
++	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(ctx->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
++				     "failed to get reset gpio\n");
++
++	ctx->dsi = dsi;
++	mipi_dsi_set_drvdata(dsi, ctx);
++
++	dsi->lanes = 4;
++	/* Vendor DTB sets qcom,mdss-dsi-bpp = <24> (RGB888) with DSC bpc 10. */
++	dsi->format = MIPI_DSI_FMT_RGB888;
++	dsi->mode_flags = MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
++	ctx->panel.prepare_prev_first = true;
++	dev_info(dev, "probe: K8 panel %ux%u DSC slice %ux%u count=%u bpc=%u bpp=%u\n",
++		 k8_mode.hdisplay, k8_mode.vdisplay, dsc->slice_width,
++		 dsc->slice_height, dsc->slice_count, dsc->bits_per_component,
++		 dsc->bits_per_pixel >> 4);
++
++	ctx->backlight = k8_create_backlight(ctx);
++	if (IS_ERR(ctx->backlight))
++		return dev_err_probe(dev, PTR_ERR(ctx->backlight),
++				     "failed to create backlight\n");
++	ctx->panel.backlight = ctx->backlight;
++
++	drm_panel_add(&ctx->panel);
++
++	ret = mipi_dsi_attach(dsi);
++	if (ret < 0) {
++		dev_err(dev, "failed to attach to DSI host: %d\n", ret);
++		drm_panel_remove(&ctx->panel);
++	}
++
++	return ret;
++}
++
++static void k8_remove(struct mipi_dsi_device *dsi)
++{
++	struct k8_panel *ctx = mipi_dsi_get_drvdata(dsi);
++	int ret;
++
++	ret = mipi_dsi_detach(dsi);
++	if (ret < 0)
++		dev_err(&dsi->dev, "failed to detach from DSI host: %d\n", ret);
++	drm_panel_remove(&ctx->panel);
++}
++
++static const struct of_device_id k8_of_match[] = {
++	{ .compatible = "xiaomi,odin-k8" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, k8_of_match);
++
++static struct mipi_dsi_driver k8_driver = {
++	.probe = k8_probe,
++	.remove = k8_remove,
++	.driver = {
++		.name = "panel-xiaomi-k8",
++		.of_match_table = k8_of_match,
++	},
++};
++module_mipi_dsi_driver(k8_driver);
++
++MODULE_DESCRIPTION("Xiaomi MIX 4 (odin) K8 1080x2400 DSC DSI panel");
++MODULE_LICENSE("GPL");
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -136,6 +136,17 @@
+ 
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called aw86927.
++
++config INPUT_AW8697
++	tristate "Awinic AW8697 Haptic Driver Support"
++	depends on I2C && INPUT
++	select INPUT_FF_MEMLESS
++	select REGMAP_I2C
++	help
++	  Say Y here if you have an Awinic AW8697 LRA haptic chip.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called aw8697.
+ 
+ config INPUT_BBNSM_PWRKEY
+ 	tristate "NXP BBNSM Power Key Driver"
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -24,6 +24,7 @@
+ obj-$(CONFIG_INPUT_ATLAS_BTNS)		+= atlas_btns.o
+ obj-$(CONFIG_INPUT_ATMEL_CAPTOUCH)	+= atmel_captouch.o
+ obj-$(CONFIG_INPUT_AW86927)		+= aw86927.o
++obj-$(CONFIG_INPUT_AW8697)		+= aw8697.o
+ obj-$(CONFIG_INPUT_BBNSM_PWRKEY)	+= nxp-bbnsm-pwrkey.o
+ obj-$(CONFIG_INPUT_BMA150)		+= bma150.o
+ obj-$(CONFIG_INPUT_CM109)		+= cm109.o
+--- /dev/null
++++ b/drivers/input/misc/aw8697.c
+@@ -0,0 +1,239 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Minimal mainline input-ff driver for Awinic AW8697 LRA haptic driver
++ * (Xiaomi MIX 4 / odin).
++ */
++
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/input.h>
++#include <linux/module.h>
++#include <linux/regmap.h>
++#include <linux/workqueue.h>
++
++#define AW8697_REG_ID		0x00
++#define AW8697_REG_SYSST	0x01
++#define AW8697_REG_SYSINT	0x02
++#define AW8697_REG_SYSINTM	0x03
++#define AW8697_REG_SYSCTRL	0x04
++#define AW8697_REG_GO		0x05
++#define AW8697_REG_CONT_CTRL	0x48
++#define AW8697_REG_F_PRE_H	0x49
++#define AW8697_REG_F_PRE_L	0x4a
++#define AW8697_REG_TD_H		0x4b
++#define AW8697_REG_TD_L		0x4c
++#define AW8697_REG_TSET		0x4d
++#define AW8697_REG_DRV_LVL	0x55
++#define AW8697_REG_DRV_LVL_OV	0x56
++#define AW8697_REG_BEMF_NUM	0x5a
++#define AW8697_REG_DATDBG	0x5b
++#define AW8697_REG_BSTDBG1	0x5c
++#define AW8697_REG_BSTDBG2	0x5d
++#define AW8697_REG_BSTDBG3	0x5e
++#define AW8697_REG_DBGCTRL	0x60
++#define AW8697_REG_PROC_CTRL	0x61
++#define AW8697_REG_GLB_STATE	0x0f
++
++#define AW8697_CHIPID		0x97
++
++#define AW8697_SYSCTRL_PLAY_MODE_MASK	GENMASK(3, 2)
++#define AW8697_SYSCTRL_PLAY_MODE_CONT	0x08
++#define AW8697_SYSCTRL_WORK_MODE_MASK	GENMASK(1, 0)
++#define AW8697_SYSCTRL_WORK_ACTIVE	0x00
++#define AW8697_SYSCTRL_WORK_STANDBY	0x01
++#define AW8697_SYSCTRL_BST_MODE_MASK	BIT(4)
++#define AW8697_SYSCTRL_BST_MODE_BYPASS	0x00
++
++#define AW8697_CONT_CTRL_EN_CLOSE	BIT(3)
++#define AW8697_CONT_CTRL_F0_DETECT_DIS	0x00
++#define AW8697_CONT_CTRL_O2C_DIS	0x00
++#define AW8697_CONT_CTRL_AUTO_BRK_EN	BIT(0)
++
++struct aw8697_data {
++	struct i2c_client *client;
++	struct regmap *regmap;
++	struct input_dev *input;
++	struct gpio_desc *reset_gpio;
++	struct work_struct play_work;
++	u16 magnitude;
++	bool running;
++};
++
++static const struct regmap_config aw8697_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = 0x7f,
++};
++
++static int aw8697_stop(struct aw8697_data *hap)
++{
++	int ret;
++
++	ret = regmap_write(hap->regmap, AW8697_REG_GO, 0x00);
++	if (ret)
++		return ret;
++
++	return regmap_update_bits(hap->regmap, AW8697_REG_SYSCTRL,
++				  AW8697_SYSCTRL_WORK_MODE_MASK,
++				  AW8697_SYSCTRL_WORK_STANDBY);
++}
++
++static int aw8697_start_cont(struct aw8697_data *hap, u16 magnitude)
++{
++	u8 drv_lvl;
++	int ret;
++
++	/* Map 1..65535 to conservative 0x18..0x49 (stock vib_cont_drv_lev = 0x49) */
++	drv_lvl = 0x18 + (((u32)magnitude * (0x49 - 0x18)) >> 16);
++
++	ret = aw8697_stop(hap);
++	if (ret)
++		return ret;
++
++	ret = regmap_update_bits(hap->regmap, AW8697_REG_SYSCTRL,
++				 AW8697_SYSCTRL_PLAY_MODE_MASK |
++				 AW8697_SYSCTRL_WORK_MODE_MASK,
++				 AW8697_SYSCTRL_PLAY_MODE_CONT |
++				 AW8697_SYSCTRL_WORK_ACTIVE);
++	if (ret)
++		return ret;
++
++	/* Open-loop CONT mode with stock odin F0=170Hz (0x6a4) */
++	ret = regmap_write(hap->regmap, AW8697_REG_CONT_CTRL,
++			   AW8697_CONT_CTRL_AUTO_BRK_EN);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(hap->regmap, AW8697_REG_F_PRE_H, 0x06);
++	if (ret)
++		return ret;
++	ret = regmap_write(hap->regmap, AW8697_REG_F_PRE_L, 0xa4);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(hap->regmap, AW8697_REG_DRV_LVL, drv_lvl);
++	if (ret)
++		return ret;
++	ret = regmap_write(hap->regmap, AW8697_REG_DRV_LVL_OV, drv_lvl);
++	if (ret)
++		return ret;
++
++	return regmap_write(hap->regmap, AW8697_REG_GO, 0x01);
++}
++
++static void aw8697_play_work(struct work_struct *work)
++{
++	struct aw8697_data *hap = container_of(work, struct aw8697_data, play_work);
++
++	if (hap->running && hap->magnitude)
++		aw8697_start_cont(hap, hap->magnitude);
++	else
++		aw8697_stop(hap);
++}
++
++static int aw8697_haptics_play(struct input_dev *dev, void *data,
++			       struct ff_effect *effect)
++{
++	struct aw8697_data *hap = input_get_drvdata(dev);
++	u16 mag = max(effect->u.rumble.strong_magnitude,
++		      effect->u.rumble.weak_magnitude);
++
++	hap->magnitude = mag;
++	hap->running = mag > 0;
++	schedule_work(&hap->play_work);
++	return 0;
++}
++
++static void aw8697_close(struct input_dev *input)
++{
++	struct aw8697_data *hap = input_get_drvdata(input);
++
++	cancel_work_sync(&hap->play_work);
++	aw8697_stop(hap);
++}
++
++static int aw8697_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct aw8697_data *hap;
++	unsigned int chipid = 0;
++	int ret;
++
++	hap = devm_kzalloc(dev, sizeof(*hap), GFP_KERNEL);
++	if (!hap)
++		return -ENOMEM;
++
++	hap->client = client;
++	INIT_WORK(&hap->play_work, aw8697_play_work);
++
++	hap->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(hap->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(hap->reset_gpio),
++				     "failed to get reset gpio\n");
++
++	if (hap->reset_gpio) {
++		gpiod_set_value_cansleep(hap->reset_gpio, 0);
++		usleep_range(1000, 2000);
++		gpiod_set_value_cansleep(hap->reset_gpio, 1);
++		usleep_range(3500, 4500);
++	}
++
++	hap->regmap = devm_regmap_init_i2c(client, &aw8697_regmap_config);
++	if (IS_ERR(hap->regmap))
++		return PTR_ERR(hap->regmap);
++
++	ret = regmap_read(hap->regmap, AW8697_REG_ID, &chipid);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to read chip id\n");
++
++	if (chipid != AW8697_CHIPID) {
++		dev_err(dev, "unexpected chip id: 0x%02x\n", chipid);
++		return -ENODEV;
++	}
++
++	/* Soft reset and mask interrupts */
++	regmap_write(hap->regmap, AW8697_REG_ID, 0xaa);
++	usleep_range(2000, 3000);
++	regmap_write(hap->regmap, AW8697_REG_SYSINTM, 0xff);
++	aw8697_stop(hap);
++
++	hap->input = devm_input_allocate_device(dev);
++	if (!hap->input)
++		return -ENOMEM;
++
++	hap->input->name = "aw8697-haptics";
++	hap->input->id.bustype = BUS_I2C;
++	hap->input->close = aw8697_close;
++	input_set_drvdata(hap->input, hap);
++	input_set_capability(hap->input, EV_FF, FF_RUMBLE);
++
++	ret = input_ff_create_memless(hap->input, NULL, aw8697_haptics_play);
++	if (ret)
++		return ret;
++
++	ret = input_register_device(hap->input);
++	if (ret)
++		return ret;
++
++	dev_info(dev, "AW8697 haptics registered (chipid=0x%02x)\n", chipid);
++	return 0;
++}
++
++static const struct of_device_id aw8697_of_match[] = {
++	{ .compatible = "awinic,aw8697" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, aw8697_of_match);
++
++static struct i2c_driver aw8697_driver = {
++	.driver = {
++		.name = "aw8697-haptics",
++		.of_match_table = aw8697_of_match,
++	},
++	.probe = aw8697_probe,
++};
++module_i2c_driver(aw8697_driver);
++
++MODULE_DESCRIPTION("Awinic AW8697 Haptic Driver");
++MODULE_LICENSE("GPL");
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -1414,4 +1414,15 @@
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called himax_hx83112b.
+ 
++config TOUCHSCREEN_ODIN_FTS_SPI
++	tristate "FocalTech FTM5 SPI touchscreen on Xiaomi MIX 4"
++	depends on SPI
++	depends on OF
++	help
++	  Say Y here to enable support for the FocalTech FTM5 (SALIXP)
++	  SPI touchscreen controller found on the Xiaomi MIX 4 (SM8350).
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called odin-fts-spi.
++
+ endif
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -119,3 +119,4 @@
+ obj-$(CONFIG_TOUCHSCREEN_IQS7211)	+= iqs7211.o
+ obj-$(CONFIG_TOUCHSCREEN_ZINITIX)	+= zinitix.o
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83112B)	+= himax_hx83112b.o
++obj-$(CONFIG_TOUCHSCREEN_ODIN_FTS_SPI)	+= odin-fts-spi.o
+--- /dev/null
++++ b/drivers/input/touchscreen/odin-fts-spi.c
+@@ -0,0 +1,769 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * FocalTech FTM5 (SALIXP) SPI touchscreen driver for Xiaomi MIX 4 (odin).
++ *
++ * The controller is wired to QUPv3 SE11 (spi@a8c000) with a reset line on
++ * GPIO 22 and an active-low interrupt line on GPIO 23.  Some register
++ * writes/reads use the vendor framing:
++ *
++ *   write: opcode (0xFA), 32-bit big-endian register address, data...
++ *   read:  opcode (0xFB) + 32-bit big-endian register address with CS held,
++ *          then a receive phase whose first byte is a dummy byte.
++ *
++ * Events are fetched from the FIFO with the 0x87 opcode (no address), again
++ * followed by a receive phase that starts with a dummy byte.  Reads are
++ * driven by the active-low interrupt on GPIO 23 through a threaded IRQ
++ * handler; while a finger is down an 8 ms delayed work keeps polling as a
++ * fallback, so the bus is idle when nobody is touching the panel.
++ */
++
++#include <linux/delay.h>
++#include <linux/err.h>
++#include <linux/gpio/consumer.h>
++#include <linux/input.h>
++#include <linux/input/mt.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++#include <linux/spi/spi.h>
++#include <linux/workqueue.h>
++
++#define FTS_CMD_HW_REG_W		0xFA
++#define FTS_CMD_HW_REG_R		0xFB
++#define FTS_CMD_FIFO_READALL		0x87
++#define FTS_CMD_SCAN_MODE		0xA0
++
++#define FTS_REG_CHIP_ID			0x20000000
++#define FTS_REG_FW_VER			0x20000004
++#define FTS_REG_ICR			0x2000002D
++#define FTS_REG_GPIO_DIR		0x20000032
++#define FTS_REG_GPIO_PULLUP		0x20000034
++#define FTS_REG_GPIO_CFG0		0x2000003D
++#define FTS_REG_GPIO_CFG3		0x2000003E
++
++#define FTS_CHIP_ID0			0x36
++#define FTS_CHIP_ID1			0x40
++
++#define FTS_GPIO_DIR_SPI4_VALUE		0x10
++#define FTS_GPIO_PULLUP_SPI4_VALUE	0x02
++#define FTS_GPIO_CFG3_SALIXP		0x07
++#define FTS_GPIO_CFG0_SALIXP		0x30
++#define FTS_SPI4_MASK			0x02
++
++#define FTS_SCAN_MODE_ACTIVE		0x00
++#define FTS_SCAN_ENABLE_SENSING		0x01
++#define FTS_SCAN_DISABLE_SENSING	0x00
++
++#define FTS_EVT_NOEVENT			0x00
++#define FTS_EVT_CONTROLLER_READY	0x03
++#define FTS_EVT_ENTER_POINT		0x10
++#define FTS_EVT_MOTION_POINT		0x20
++#define FTS_EVT_LEAVE_POINT		0x30
++
++#define FTS_TOUCH_FINGER		0x01
++
++#define FTS_EVENT_SIZE			8
++#define FTS_FIFO_DEPTH			32
++#define FTS_MAX_TOUCHES			10
++
++/*
++ * Keep every SPI transfer well under the SE11 FIFO size so the GENI driver
++ * always uses its FIFO path (matching the vendor/Windows FIFO-only setup).
++ * 4 events per batch means the largest read is 3 * 8 + 1 = 25 bytes.
++ */
++#define FTS_MAX_READ_EVENTS		4
++#define FTS_MAX_READ_BYTES		(FTS_EVENT_SIZE * FTS_MAX_READ_EVENTS)
++
++#define FTS_AXIS_X_MAX			10800
++#define FTS_AXIS_Y_MAX			24000
++#define ODIN_FTS_X_MAX			1079
++#define ODIN_FTS_Y_MAX			2399
++
++#define FTS_POLL_INTERVAL_MS		8
++#define FTS_RETRY_INTERVAL_MS		500
++#define FTS_MAX_BATCHES			8
++
++struct odin_fts {
++	struct spi_device *spi;
++	struct input_dev *input;
++	struct gpio_desc *reset_gpio;
++	struct gpio_desc *irq_gpio;
++	struct regulator *vdd;
++	struct regulator *avdd;
++	struct mutex lock;
++	struct delayed_work poll_work;
++	int irq;
++	bool irq_enabled;
++	bool down[FTS_MAX_TOUCHES];
++	bool any_down;
++	bool ready;
++	bool stopping;
++	unsigned int error_count;
++};
++
++static int odin_fts_write(struct odin_fts *ts, const u8 *buf, size_t len)
++{
++	struct spi_transfer xfer = {
++		.tx_buf = buf,
++		.len = len,
++	};
++	struct spi_message msg;
++
++	spi_message_init(&msg);
++	spi_message_add_tail(&xfer, &msg);
++
++	return spi_sync(ts->spi, &msg);
++}
++
++static int odin_fts_write_hw_reg(struct odin_fts *ts, u32 addr,
++				 const u8 *data, size_t len)
++{
++	u8 cmd[5 + 64];
++	size_t i;
++
++	if (len > sizeof(cmd) - 5)
++		return -EINVAL;
++
++	cmd[0] = FTS_CMD_HW_REG_W;
++	cmd[1] = addr >> 24;
++	cmd[2] = addr >> 16;
++	cmd[3] = addr >> 8;
++	cmd[4] = addr;
++	for (i = 0; i < len; i++)
++		cmd[5 + i] = data[i];
++
++	return odin_fts_write(ts, cmd, 5 + len);
++}
++
++/*
++ * Read phase framing: send the command header while keeping CS asserted,
++ * then clock in len + 1 bytes (the first byte is a dummy).  The two
++ * transfers live in one spi_message so the SPI core holds CS across both;
++ * spi-geni-qcom programs FRAGMENTATION for the non-final transfer.
++ */
++static int odin_fts_read_framed(struct odin_fts *ts, u8 opcode, u32 addr,
++				unsigned int addr_size, u8 *out, size_t len)
++{
++	struct spi_transfer xfers[2] = {};
++	struct spi_message msg;
++	u8 cmd[5];
++	u8 rx[FTS_MAX_READ_BYTES + 1];
++	size_t hdr = 1 + addr_size;
++	unsigned int i;
++	int ret;
++
++	if (!len || len > FTS_MAX_READ_BYTES)
++		return -EINVAL;
++
++	cmd[0] = opcode;
++	for (i = 0; i < addr_size; i++)
++		cmd[1 + i] = addr >> ((addr_size - 1 - i) * 8);
++
++	xfers[0].tx_buf = cmd;
++	xfers[0].len = hdr;
++	xfers[0].cs_change = 0;
++
++	xfers[1].rx_buf = rx;
++	xfers[1].len = len + 1;
++	xfers[1].cs_change = 0;
++
++	spi_message_init(&msg);
++	spi_message_add_tail(&xfers[0], &msg);
++	spi_message_add_tail(&xfers[1], &msg);
++
++	ret = spi_sync(ts->spi, &msg);
++	if (ret)
++		return ret;
++
++	memcpy(out, rx + 1, len);
++	return 0;
++}
++
++static int odin_fts_read_hw_reg(struct odin_fts *ts, u32 addr, u8 *out,
++				size_t len)
++{
++	return odin_fts_read_framed(ts, FTS_CMD_HW_REG_R, addr, 4, out, len);
++}
++
++static int odin_fts_fifo_read_events(struct odin_fts *ts, u8 *events,
++				     unsigned int max_events,
++				     unsigned int *remaining)
++{
++	u8 first[FTS_EVENT_SIZE];
++	u8 more[FTS_EVENT_SIZE * FTS_MAX_READ_EVENTS];
++	unsigned int count, total, want;
++	int ret;
++
++	if (!max_events || max_events > FTS_MAX_READ_EVENTS)
++		max_events = FTS_MAX_READ_EVENTS;
++
++	ret = odin_fts_read_framed(ts, FTS_CMD_FIFO_READALL, 0, 0,
++				   first, sizeof(first));
++	if (ret)
++		return ret;
++
++	memcpy(events, first, sizeof(first));
++	count = first[7] & 0x1F;
++	if (remaining)
++		*remaining = count;
++
++	if (count > FTS_FIFO_DEPTH - 1)
++		count = FTS_FIFO_DEPTH - 1;
++	if (count > max_events - 1)
++		count = max_events - 1;
++
++	total = 1;
++	if (count) {
++		want = count * FTS_EVENT_SIZE;
++		ret = odin_fts_read_framed(ts, FTS_CMD_FIFO_READALL, 0, 0,
++					   more, want);
++		if (ret)
++			return ret;
++		memcpy(events + FTS_EVENT_SIZE, more, want);
++		total += count;
++	}
++
++	return total;
++}
++
++static int odin_fts_scan_mode_set(struct odin_fts *ts, u8 mode, u8 settings)
++{
++	u8 cmd[3] = { FTS_CMD_SCAN_MODE, mode, settings };
++	size_t len = (mode == 0x01) ? 2 : 3;
++
++	return odin_fts_write(ts, cmd, len);
++}
++
++static int odin_fts_spi4_mode_set(struct odin_fts *ts)
++{
++	static const struct {
++		u32 reg;
++		u8 value;
++	} seq[] = {
++		{ FTS_REG_GPIO_DIR,    FTS_GPIO_DIR_SPI4_VALUE },
++		{ FTS_REG_GPIO_PULLUP, FTS_GPIO_PULLUP_SPI4_VALUE },
++		{ FTS_REG_GPIO_CFG3,   FTS_GPIO_CFG3_SALIXP },
++		{ FTS_REG_GPIO_CFG0,   FTS_GPIO_CFG0_SALIXP },
++		{ FTS_REG_ICR,         FTS_SPI4_MASK },
++	};
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(seq); i++) {
++		ret = odin_fts_write_hw_reg(ts, seq[i].reg, &seq[i].value, 1);
++		if (ret)
++			return ret;
++	}
++	msleep(1);
++	return 0;
++}
++
++static int odin_fts_wait_controller_ready(struct odin_fts *ts)
++{
++	u8 events[FTS_EVENT_SIZE];
++	unsigned int remaining;
++	int attempt, elapsed;
++
++	/* Matches the vendor pollForEvent(): 3 x 100 ms attempts. */
++	for (attempt = 0; attempt < 3; attempt++) {
++		for (elapsed = 0; elapsed < 100; elapsed++) {
++			int count;
++
++			count = odin_fts_fifo_read_events(ts, events, 1,
++							  &remaining);
++			if (count < 0)
++				return count;
++			if (count >= 1 && events[0] == FTS_EVT_CONTROLLER_READY)
++				return 0;
++			msleep(1);
++		}
++	}
++	return -ETIMEDOUT;
++}
++
++static int odin_fts_bringup(struct odin_fts *ts)
++{
++	struct device *dev = &ts->spi->dev;
++	u8 id[2] = { 0, 0 };
++	u8 fw[2] = { 0, 0 };
++	int ret, i;
++
++	ts->ready = false;
++
++	gpiod_set_value_cansleep(ts->reset_gpio, 1);
++	msleep(10);
++	gpiod_set_value_cansleep(ts->reset_gpio, 0);
++	msleep(30);
++
++	ret = odin_fts_wait_controller_ready(ts);
++	if (ret)
++		dev_dbg(dev, "controller ready: %d\n", ret);
++
++	ret = odin_fts_spi4_mode_set(ts);
++	if (ret) {
++		dev_err(dev, "SPI4 mode set failed: %d\n", ret);
++		return ret;
++	}
++	msleep(10);
++
++	ret = -ENODEV;
++	for (i = 0; i < 3; i++) {
++		ret = odin_fts_read_hw_reg(ts, FTS_REG_CHIP_ID, id,
++					   sizeof(id));
++		if (!ret && id[0] == FTS_CHIP_ID0 && id[1] == FTS_CHIP_ID1)
++			break;
++		msleep(10);
++	}
++
++	if (ret || id[0] != FTS_CHIP_ID0 || id[1] != FTS_CHIP_ID1) {
++		dev_err(dev, "chip id mismatch: %02x %02x (ret=%d)\n",
++			id[0], id[1], ret);
++		return -ENODEV;
++	}
++	dev_info(dev, "chip id %02x %02x\n", id[0], id[1]);
++
++	ret = odin_fts_read_hw_reg(ts, FTS_REG_FW_VER, fw, sizeof(fw));
++	dev_info(dev, "fw ver %02x %02x (ret=%d)\n", fw[0], fw[1], ret);
++
++	ret = odin_fts_scan_mode_set(ts, FTS_SCAN_MODE_ACTIVE,
++				     FTS_SCAN_ENABLE_SENSING);
++	if (ret) {
++		dev_err(dev, "scan mode enable failed: %d\n", ret);
++		return ret;
++	}
++
++	ts->ready = true;
++	ts->error_count = 0;
++	return 0;
++}
++
++static int odin_fts_input_init(struct odin_fts *ts)
++{
++	struct input_dev *input;
++	int ret;
++
++	input = devm_input_allocate_device(&ts->spi->dev);
++	if (!input)
++		return -ENOMEM;
++
++	ts->input = input;
++	input->name = "Odin FTS SPI Touchscreen";
++	input->id.bustype = BUS_SPI;
++	input->id.vendor = 0x2717;
++	input->id.product = 0x0001;
++	input->id.version = 0x0100;
++
++	input_set_abs_params(input, ABS_MT_POSITION_X, 0, ODIN_FTS_X_MAX, 0, 0);
++	input_set_abs_params(input, ABS_MT_POSITION_Y, 0, ODIN_FTS_Y_MAX, 0, 0);
++
++	ret = input_mt_init_slots(input, FTS_MAX_TOUCHES, INPUT_MT_DIRECT);
++	if (ret)
++		return ret;
++
++	input_set_capability(input, EV_KEY, BTN_TOUCH);
++
++	return input_register_device(input);
++}
++
++static bool odin_fts_process_events(struct odin_fts *ts, const u8 *raw,
++				    unsigned int count)
++{
++	unsigned int i, j;
++	bool dirty = false;
++	bool any_down = false;
++	bool reinit = false;
++
++	for (i = 0; i < count; i++) {
++		const u8 *ev = raw + i * FTS_EVENT_SIZE;
++		u8 kind;
++		unsigned int id, type, x, y;
++
++		if (ev[0] == FTS_EVT_NOEVENT)
++			break;
++
++		if (ev[0] == FTS_EVT_CONTROLLER_READY) {
++			reinit = true;
++			break;
++		}
++
++		kind = ev[0] & 0xF0;
++		if (kind != FTS_EVT_ENTER_POINT &&
++		    kind != FTS_EVT_MOTION_POINT &&
++		    kind != FTS_EVT_LEAVE_POINT)
++			continue;
++
++		id = (ev[1] & 0xF0) >> 4;
++		type = ev[1] & 0x0F;
++		if (id >= FTS_MAX_TOUCHES)
++			continue;
++
++		if (kind == FTS_EVT_LEAVE_POINT) {
++			if (ts->down[id]) {
++				input_mt_slot(ts->input, id);
++				input_mt_report_slot_state(ts->input,
++							   MT_TOOL_FINGER, false);
++				ts->down[id] = false;
++				dirty = true;
++			}
++			continue;
++		}
++
++		if (type != FTS_TOUCH_FINGER)
++			continue;
++
++		x = ((u32)ev[3] << 8) | ev[2];
++		y = ((u32)ev[5] << 8) | ev[4];
++
++		/* Super-resolution coordinates: 10800 x 24000 -> 1080 x 2400. */
++		x = min(x, (unsigned int)FTS_AXIS_X_MAX - 1) / 10;
++		y = min(y, (unsigned int)FTS_AXIS_Y_MAX - 1) / 10;
++		x = min(x, (unsigned int)ODIN_FTS_X_MAX);
++		y = min(y, (unsigned int)ODIN_FTS_Y_MAX);
++
++		input_mt_slot(ts->input, id);
++		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
++		input_report_abs(ts->input, ABS_MT_POSITION_X, x);
++		input_report_abs(ts->input, ABS_MT_POSITION_Y, y);
++		ts->down[id] = true;
++		dirty = true;
++	}
++
++	if (!dirty)
++		return reinit;
++
++	for (j = 0; j < FTS_MAX_TOUCHES; j++)
++		any_down |= ts->down[j];
++
++	input_mt_sync_frame(ts->input);
++	input_report_key(ts->input, BTN_TOUCH, any_down);
++	input_sync(ts->input);
++	ts->any_down = any_down;
++
++	return reinit;
++}
++
++static void odin_fts_release_all(struct odin_fts *ts)
++{
++	unsigned int i;
++	bool dirty = false;
++
++	for (i = 0; i < FTS_MAX_TOUCHES; i++) {
++		if (!ts->down[i])
++			continue;
++		input_mt_slot(ts->input, i);
++		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
++		ts->down[i] = false;
++		dirty = true;
++	}
++
++	if (!dirty)
++		return;
++
++	input_mt_sync_frame(ts->input);
++	input_report_key(ts->input, BTN_TOUCH, false);
++	input_sync(ts->input);
++	ts->any_down = false;
++}
++
++/*
++ * Drain up to FTS_MAX_BATCHES batches from the FIFO.  Each batch is limited
++ * to FTS_MAX_READ_EVENTS events so that no SPI transfer exceeds the GENI
++ * FIFO path; the loop continues only while the controller reported more
++ * events than the current batch could fetch.
++ */
++static int odin_fts_drain(struct odin_fts *ts)
++{
++	u8 raw[FTS_EVENT_SIZE * FTS_MAX_READ_EVENTS];
++	unsigned int batch;
++
++	for (batch = 0; batch < FTS_MAX_BATCHES; batch++) {
++		unsigned int remaining = 0;
++		bool reinit;
++		int count;
++
++		count = odin_fts_fifo_read_events(ts, raw, FTS_MAX_READ_EVENTS,
++						  &remaining);
++		if (count < 0)
++			return count;
++		if (count == 0)
++			break;
++		if (count > 0) {
++			reinit = odin_fts_process_events(ts, raw, count);
++			if (reinit)
++				return 1;
++			if (raw[0] == FTS_EVT_NOEVENT)
++				break;
++		}
++		if (remaining + 1 <= (unsigned int)count)
++			break;
++	}
++
++	return 0;
++}
++
++static void odin_fts_stop_irq(struct odin_fts *ts)
++{
++	if (!ts->irq_enabled)
++		return;
++
++	disable_irq_nosync(ts->irq);
++	ts->irq_enabled = false;
++}
++
++/*
++ * Take the controller offline.  Caller holds ts->lock.  If called from the
++ * IRQ thread, disable_irq_nosync() must be used to avoid waiting on itself.
++ */
++static void odin_fts_reset_state(struct odin_fts *ts)
++{
++	odin_fts_stop_irq(ts);
++	ts->ready = false;
++	odin_fts_release_all(ts);
++}
++
++static void odin_fts_spi_error(struct odin_fts *ts, int err)
++{
++	struct device *dev = &ts->spi->dev;
++
++	ts->error_count++;
++	if (ts->error_count <= 5)
++		dev_warn(dev, "FIFO read failed: %d (errors=%u)\n",
++			 err, ts->error_count);
++	if (ts->error_count >= 10) {
++		dev_err(dev, "too many SPI errors, reinitializing\n");
++		odin_fts_reset_state(ts);
++	}
++}
++
++static irqreturn_t odin_fts_irq_thread(int irq, void *data)
++{
++	struct odin_fts *ts = data;
++	struct device *dev = &ts->spi->dev;
++	int ret;
++
++	mutex_lock(&ts->lock);
++	if (ts->stopping || !ts->ready) {
++		mutex_unlock(&ts->lock);
++		return IRQ_HANDLED;
++	}
++
++	ret = odin_fts_drain(ts);
++	if (ret < 0) {
++		odin_fts_spi_error(ts, ret);
++	} else if (ret > 0) {
++		dev_warn(dev, "controller reset detected, reinitializing\n");
++		odin_fts_reset_state(ts);
++	}
++
++	if (ts->ready && ts->any_down)
++		mod_delayed_work(system_wq, &ts->poll_work,
++				 msecs_to_jiffies(FTS_POLL_INTERVAL_MS));
++	else if (!ts->ready)
++		schedule_delayed_work(&ts->poll_work, 0);
++
++	mutex_unlock(&ts->lock);
++	return IRQ_HANDLED;
++}
++
++static void odin_fts_poll_work(struct work_struct *work)
++{
++	struct odin_fts *ts = container_of(to_delayed_work(work),
++					   struct odin_fts, poll_work);
++	struct device *dev = &ts->spi->dev;
++	unsigned long delay = 0;
++	bool reschedule = false;
++	int ret;
++
++	mutex_lock(&ts->lock);
++	if (ts->stopping)
++		goto out;
++
++	if (!ts->ready) {
++		ret = odin_fts_bringup(ts);
++		if (ret) {
++			dev_dbg(dev, "bring-up failed (%d), retrying\n", ret);
++			schedule_delayed_work(&ts->poll_work,
++					      msecs_to_jiffies(FTS_RETRY_INTERVAL_MS));
++			goto out;
++		}
++		if (!ts->irq_enabled) {
++			enable_irq(ts->irq);
++			ts->irq_enabled = true;
++		}
++	}
++
++	if (ts->any_down || gpiod_get_value_cansleep(ts->irq_gpio)) {
++		ret = odin_fts_drain(ts);
++		if (ret < 0) {
++			odin_fts_spi_error(ts, ret);
++		} else if (ret > 0) {
++			dev_warn(dev, "controller reset detected, reinitializing\n");
++			odin_fts_reset_state(ts);
++		}
++	}
++
++	if (ts->ready && ts->any_down) {
++		delay = msecs_to_jiffies(FTS_POLL_INTERVAL_MS);
++		reschedule = true;
++	} else if (!ts->ready) {
++		delay = 0;
++		reschedule = true;
++	}
++
++	if (reschedule)
++		schedule_delayed_work(&ts->poll_work, delay);
++
++out:
++	mutex_unlock(&ts->lock);
++}
++
++static int odin_fts_probe(struct spi_device *spi)
++{
++	struct device *dev = &spi->dev;
++	struct odin_fts *ts;
++	int ret;
++
++	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
++	if (!ts)
++		return -ENOMEM;
++
++	ts->spi = spi;
++	spi_set_drvdata(spi, ts);
++	mutex_init(&ts->lock);
++
++	spi->mode = SPI_MODE_0;
++	spi->bits_per_word = 8;
++	ret = spi_setup(spi);
++	if (ret)
++		return dev_err_probe(dev, ret, "spi_setup failed\n");
++
++	ts->vdd = devm_regulator_get(dev, "vdd");
++	if (IS_ERR(ts->vdd))
++		return dev_err_probe(dev, PTR_ERR(ts->vdd),
++				     "failed to get vdd supply\n");
++
++	ts->avdd = devm_regulator_get(dev, "avdd");
++	if (IS_ERR(ts->avdd))
++		return dev_err_probe(dev, PTR_ERR(ts->avdd),
++				     "failed to get avdd supply\n");
++
++	ts->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(ts->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(ts->reset_gpio),
++				     "failed to get reset GPIO\n");
++
++	ts->irq_gpio = devm_gpiod_get(dev, "irq", GPIOD_IN);
++	if (IS_ERR(ts->irq_gpio))
++		return dev_err_probe(dev, PTR_ERR(ts->irq_gpio),
++				     "failed to get irq GPIO\n");
++
++	ret = regulator_enable(ts->vdd);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to enable vdd\n");
++	msleep(10);
++
++	ret = regulator_enable(ts->avdd);
++	if (ret) {
++		dev_err_probe(dev, ret, "failed to enable avdd\n");
++		regulator_disable(ts->vdd);
++		return ret;
++	}
++	msleep(10);
++
++	ret = odin_fts_input_init(ts);
++	if (ret) {
++		dev_err_probe(dev, ret, "failed to register input device\n");
++		regulator_disable(ts->avdd);
++		regulator_disable(ts->vdd);
++		return ret;
++	}
++
++	ts->irq = spi->irq;
++	if (ts->irq <= 0) {
++		dev_err(dev, "missing touch IRQ\n");
++		regulator_disable(ts->avdd);
++		regulator_disable(ts->vdd);
++		return -ENXIO;
++	}
++
++	INIT_DELAYED_WORK(&ts->poll_work, odin_fts_poll_work);
++
++	ret = devm_request_threaded_irq(dev, ts->irq, NULL,
++					odin_fts_irq_thread,
++					IRQF_ONESHOT | IRQF_NO_AUTOEN,
++					dev_name(dev), ts);
++	if (ret) {
++		dev_err_probe(dev, ret, "failed to request IRQ\n");
++		regulator_disable(ts->avdd);
++		regulator_disable(ts->vdd);
++		return ret;
++	}
++
++	mutex_lock(&ts->lock);
++	ret = odin_fts_bringup(ts);
++	if (!ret) {
++		enable_irq(ts->irq);
++		ts->irq_enabled = true;
++	}
++	mutex_unlock(&ts->lock);
++
++	if (ret) {
++		dev_warn(dev, "initial bring-up failed (%d), will retry\n", ret);
++		schedule_delayed_work(&ts->poll_work,
++				      msecs_to_jiffies(FTS_RETRY_INTERVAL_MS));
++	} else {
++		schedule_delayed_work(&ts->poll_work, msecs_to_jiffies(10));
++	}
++
++	dev_info(dev, "probed (vdd=%d uV, avdd=%d uV)\n",
++		 regulator_get_voltage(ts->vdd),
++		 regulator_get_voltage(ts->avdd));
++	return 0;
++}
++
++static void odin_fts_remove(struct spi_device *spi)
++{
++	struct odin_fts *ts = spi_get_drvdata(spi);
++
++	mutex_lock(&ts->lock);
++	ts->stopping = true;
++	mutex_unlock(&ts->lock);
++	cancel_delayed_work_sync(&ts->poll_work);
++
++	if (ts->irq_enabled) {
++		disable_irq(ts->irq);
++		ts->irq_enabled = false;
++	}
++
++	mutex_lock(&ts->lock);
++	odin_fts_release_all(ts);
++	if (ts->ready)
++		odin_fts_scan_mode_set(ts, FTS_SCAN_MODE_ACTIVE,
++				       FTS_SCAN_DISABLE_SENSING);
++	ts->ready = false;
++	mutex_unlock(&ts->lock);
++
++	regulator_disable(ts->avdd);
++	regulator_disable(ts->vdd);
++}
++
++static const struct of_device_id odin_fts_of_match[] = {
++	{ .compatible = "xiaomi,odin-fts-spi" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, odin_fts_of_match);
++
++static struct spi_driver odin_fts_driver = {
++	.driver = {
++		.name = "odin-fts-spi",
++		.of_match_table = odin_fts_of_match,
++	},
++	.probe = odin_fts_probe,
++	.remove = odin_fts_remove,
++};
++module_spi_driver(odin_fts_driver);
++
++MODULE_DESCRIPTION("FocalTech FTM5 SPI touchscreen driver for Xiaomi MIX 4");
++MODULE_LICENSE("GPL");
+--- a/drivers/net/ipa/ipa_main.c
++++ b/drivers/net/ipa/ipa_main.c
+@@ -30,6 +30,7 @@
+ #include "ipa_smp2p.h"
+ #include "ipa_sysfs.h"
+ #include "ipa_table.h"
++#include "ipa_uc.h"
+ #include "ipa_uc.h"
+ #include "ipa_version.h"
+ 
+--- a/drivers/net/ipa/ipa_qmi.c
++++ b/drivers/net/ipa/ipa_qmi.c
+@@ -124,6 +124,8 @@
+ 	struct ipa *ipa;
+ 	int ret;
+ 
++	ipa = container_of(ipa_qmi, struct ipa, qmi);
++
+ 	/* We aren't ready until the modem and microcontroller are */
+ 	if (!ipa_qmi->modem_ready || !ipa_qmi->uc_ready)
+ 		return;
+@@ -141,7 +143,6 @@
+ 	}
+ 
+ 	/* We're ready.  Start up normal operation */
+-	ipa = container_of(ipa_qmi, struct ipa, qmi);
+ 	ret = ipa_modem_start(ipa);
+ 	if (ret)
+ 		dev_err(ipa->dev, "error %d starting modem\n", ret);
+@@ -151,9 +152,10 @@
+ static void ipa_server_bye(struct qmi_handle *qmi, unsigned int node)
+ {
+ 	struct ipa_qmi *ipa_qmi;
++	struct ipa *ipa;
+ 
+ 	ipa_qmi = container_of(qmi, struct ipa_qmi, server_handle);
+-
++	ipa = container_of(ipa_qmi, struct ipa, qmi);
+ 	/* The modem client and server go away at the same time */
+ 	memset(&ipa_qmi->modem_sq, 0, sizeof(ipa_qmi->modem_sq));
+ 
+--- a/drivers/net/ipa/ipa_smp2p.c
++++ b/drivers/net/ipa/ipa_smp2p.c
+@@ -91,7 +91,6 @@
+ 		return;
+ 
+ 	smp2p->power_on = pm_runtime_get_if_active(smp2p->ipa->dev) > 0;
+-
+ 	/* Signal whether the IPA power is enabled */
+ 	mask = BIT(smp2p->enabled_bit);
+ 	value = smp2p->power_on ? mask : 0;
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -394,6 +394,97 @@
+ 		.cfr_stream_buf_size = 0,
+ 	},
+ 	{
++		.name = "wcn6855 hw1.1",
++		.hw_rev = ATH11K_HW_WCN6855_HW11,
++		.fw = {
++			.dir = "WCN6855/hw1.1",
++			.board_size = 256 * 1024,
++			.cal_offset = 128 * 1024,
++		},
++		.max_radios = 3,
++		.bdf_addr = 0x4B0C0000,
++		.hw_ops = &wcn6855_ops,
++		.ring_mask = &ath11k_hw_ring_mask_qca6390,
++		.internal_sleep_clock = true,
++		.regs = &wcn6855_regs,
++		.qmi_service_ins_id = ATH11K_QMI_WLFW_SERVICE_INS_ID_V01_QCA6390,
++		.host_ce_config = ath11k_host_ce_config_qca6390,
++		.ce_count = 9,
++		.target_ce_config = ath11k_target_ce_config_wlan_qca6390,
++		.target_ce_count = 9,
++		.svc_to_ce_map = ath11k_target_service_to_ce_map_wlan_qca6390,
++		.svc_to_ce_map_len = 14,
++		.ce_ie_addr = &ath11k_ce_ie_addr_ipq8074,
++		.single_pdev_only = true,
++		.rxdma1_enable = false,
++		.num_rxdma_per_pdev = 2,
++		.rx_mac_buf_ring = true,
++		.vdev_start_delay = true,
++		.htt_peer_map_v2 = false,
++
++		.spectral = {
++			.fft_sz = 0,
++			.fft_pad_sz = 0,
++			.summary_pad_sz = 0,
++			.fft_hdr_len = 0,
++			.max_fft_bins = 0,
++			.fragment_160mhz = false,
++		},
++
++		.interface_modes = BIT(NL80211_IFTYPE_STATION) |
++					BIT(NL80211_IFTYPE_AP) |
++					BIT(NL80211_IFTYPE_P2P_DEVICE) |
++					BIT(NL80211_IFTYPE_P2P_CLIENT) |
++					BIT(NL80211_IFTYPE_P2P_GO),
++		.supports_monitor = false,
++		.full_monitor_mode = false,
++		.supports_shadow_regs = true,
++		.idle_ps = true,
++		.supports_sta_ps = true,
++		.coldboot_cal_mm = false,
++		.coldboot_cal_ftm = false,
++		.cbcal_restart_fw = false,
++		.fw_mem_mode = 0,
++		.num_vdevs = 4,
++		.num_peers = 512,
++		.supports_suspend = true,
++		.hal_desc_sz = sizeof(struct hal_rx_desc_wcn6855),
++		.supports_regdb = true,
++		.fix_l1ss = false,
++		.credit_flow = true,
++		.hal_params = &ath11k_hw_hal_params_qca6390,
++		.supports_dynamic_smps_6ghz = false,
++		.alloc_cacheable_memory = false,
++		.supports_rssi_stats = true,
++		.fw_wmi_diag_event = true,
++		.current_cc_support = true,
++		.dbr_debug_support = false,
++		.global_reset = true,
++		.bios_sar_capa = &ath11k_hw_sar_capa_wcn6855,
++		.m3_fw_support = true,
++		.fixed_bdf_addr = false,
++		.fixed_mem_region = false,
++		.static_window_map = false,
++		.hybrid_bus_type = false,
++		.fixed_fw_mem = false,
++		.support_off_channel_tx = true,
++		.supports_multi_bssid = true,
++
++		.sram_dump = {
++			.start = 0x01400000,
++			.end = 0x0177ffff,
++		},
++
++		.tcl_ring_retry = true,
++		.tx_ring_size = DP_TCL_DATA_RING_SIZE,
++		.smp2p_wow_exit = false,
++		.support_fw_mac_sequence = true,
++		.support_dual_stations = true,
++		.pdev_suspend = false,
++		.cfr_support = false,
++		.cfr_num_stream_bufs = 0,
++		.cfr_stream_buf_size = 0,
++	},	{
+ 		.name = "wcn6855 hw2.0",
+ 		.hw_rev = ATH11K_HW_WCN6855_HW20,
+ 		.fw = {
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -147,6 +147,7 @@
+ 	ATH11K_HW_QCA6390_HW20,
+ 	ATH11K_HW_IPQ6018_HW10,
+ 	ATH11K_HW_QCN9074_HW10,
++	ATH11K_HW_WCN6855_HW11,
+ 	ATH11K_HW_WCN6855_HW20,
+ 	ATH11K_HW_WCN6855_HW21,
+ 	ATH11K_HW_WCN6750_HW10,
+--- a/drivers/net/wireless/ath/ath11k/mhi.c
++++ b/drivers/net/wireless/ath/ath11k/mhi.c
+@@ -393,6 +393,7 @@
+ 		ath11k_mhi_config = &ath11k_mhi_config_qcn9074;
+ 		break;
+ 	case ATH11K_HW_QCA6390_HW20:
++	case ATH11K_HW_WCN6855_HW11:
+ 	case ATH11K_HW_WCN6855_HW20:
+ 	case ATH11K_HW_WCN6855_HW21:
+ 	case ATH11K_HW_QCA2066_HW21:
+--- a/drivers/net/wireless/ath/ath11k/pci.c
++++ b/drivers/net/wireless/ath/ath11k/pci.c
+@@ -1035,6 +1035,16 @@
+ 		ath11k_pci_read_hw_version(ab, &soc_hw_version_major,
+ 					   &soc_hw_version_minor);
+ 		switch (soc_hw_version_major) {
++		case 1:
++			switch (soc_hw_version_minor) {
++			case 0x10:
++				/* WCN6855 hw1.1 (SM8350 generation) */
++				ab->hw_rev = ATH11K_HW_WCN6855_HW11;
++				break;
++			default:
++				goto unsupported_wcn6855_soc;
++			}
++			break;
+ 		case 2:
+ 			switch (soc_hw_version_minor) {
+ 			case 0x00:
+--- a/drivers/net/wireless/ath/ath11k/pcic.c
++++ b/drivers/net/wireless/ath/ath11k/pcic.c
+@@ -84,6 +84,17 @@
+ 			{ .name = "DP", .num_vectors = 8, .base_vector = 8 },
+ 		},
+ 		.hw_rev = ATH11K_HW_QCN9074_HW10,
++	},
++	{
++		.total_vectors = 32,
++		.total_users = 4,
++		.users = (struct ath11k_msi_user[]) {
++			{ .name = "MHI", .num_vectors = 3, .base_vector = 0 },
++			{ .name = "CE", .num_vectors = 10, .base_vector = 3 },
++			{ .name = "WAKE", .num_vectors = 1, .base_vector = 13 },
++			{ .name = "DP", .num_vectors = 18, .base_vector = 14 },
++		},
++		.hw_rev = ATH11K_HW_WCN6855_HW11,
+ 	},
+ 	{
+ 		.total_vectors = 32,
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -59,21 +59,25 @@
+ #define BATT_CURR_NOW			9
+ #define BATT_CHG_CTRL_LIM		10
+ #define BATT_CHG_CTRL_LIM_MAX		11
+-#define BATT_TEMP			12
+-#define BATT_TECHNOLOGY			13
+-#define BATT_CHG_COUNTER		14
+-#define BATT_CYCLE_COUNT		15
+-#define BATT_CHG_FULL_DESIGN		16
+-#define BATT_CHG_FULL			17
+-#define BATT_MODEL_NAME			18
+-#define BATT_TTF_AVG			19
+-#define BATT_TTE_AVG			20
+-#define BATT_RESISTANCE			21
+-#define BATT_POWER_NOW			22
+-#define BATT_POWER_AVG			23
+-#define BATT_CHG_CTRL_EN		24
+-#define BATT_CHG_CTRL_START_THR		25
+-#define BATT_CHG_CTRL_END_THR		26
++#define BATT_TEMP			13
++/*
++ * SM8350 PMIC GLINK firmware inserts an extra property before TEMP and
++ * shifts the rest by one (observed on Xiaomi MIX 4 / SM8350).
++ */
++#define BATT_TECHNOLOGY			14
++#define BATT_CHG_COUNTER		15
++#define BATT_CYCLE_COUNT		16
++#define BATT_CHG_FULL_DESIGN		17
++#define BATT_CHG_FULL			18
++#define BATT_MODEL_NAME			19
++#define BATT_TTF_AVG			20
++#define BATT_TTE_AVG			21
++#define BATT_RESISTANCE			22
++#define BATT_POWER_NOW			23
++#define BATT_POWER_AVG			24
++#define BATT_CHG_CTRL_EN		25
++#define BATT_CHG_CTRL_START_THR		26
++#define BATT_CHG_CTRL_END_THR		27
+ 
+ #define BATTMGR_USB_PROPERTY_GET	0x32
+ #define BATTMGR_USB_PROPERTY_SET	0x33
+@@ -447,7 +451,6 @@
+ 	[POWER_SUPPLY_PROP_TIME_TO_EMPTY_AVG] = BATT_TTE_AVG,
+ 	[POWER_SUPPLY_PROP_INTERNAL_RESISTANCE] = BATT_RESISTANCE,
+ 	[POWER_SUPPLY_PROP_STATE_OF_HEALTH] = BATT_SOH,
+-	[POWER_SUPPLY_PROP_POWER_NOW] = BATT_POWER_NOW,
+ 	[POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD] = BATT_CHG_CTRL_START_THR,
+ 	[POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD] = BATT_CHG_CTRL_END_THR,
+ };
+@@ -617,15 +620,22 @@
+ 		val->intval = battmgr->status.temperature;
+ 		break;
+ 	case POWER_SUPPLY_PROP_INTERNAL_RESISTANCE:
++		if (battmgr->status.resistance == 0 ||
++		    battmgr->status.resistance == 0xffff)
++			return -ENODATA;
+ 		val->intval = battmgr->status.resistance;
+ 		break;
+ 	case POWER_SUPPLY_PROP_STATE_OF_HEALTH:
+ 		val->intval = battmgr->status.soh_percent;
+ 		break;
+ 	case POWER_SUPPLY_PROP_TIME_TO_EMPTY_AVG:
++		if (battmgr->status.discharge_time == 0xffff)
++			return -ENODATA;
+ 		val->intval = battmgr->status.discharge_time;
+ 		break;
+ 	case POWER_SUPPLY_PROP_TIME_TO_FULL_AVG:
++		if (battmgr->status.charge_time == 0xffff)
++			return -ENODATA;
+ 		val->intval = battmgr->status.charge_time;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
+@@ -885,7 +895,6 @@
+ 	POWER_SUPPLY_PROP_TIME_TO_EMPTY_AVG,
+ 	POWER_SUPPLY_PROP_INTERNAL_RESISTANCE,
+ 	POWER_SUPPLY_PROP_STATE_OF_HEALTH,
+-	POWER_SUPPLY_PROP_POWER_NOW,
+ };
+ 
+ static const struct power_supply_desc sm8350_bat_psy_desc = {
+@@ -1285,7 +1294,8 @@
+ 	if (payload_len < sizeof(__le32)) {
+ 		dev_warn(battmgr->dev, "invalid payload length for %#x: %zd\n",
+ 			 opcode, len);
+-		return;
++		battmgr->error = -ENODATA;
++		goto out_complete;
+ 	}
+ 
+ 	switch (opcode) {
+@@ -1300,7 +1310,7 @@
+ 				 "invalid payload length for battery information request: %zd\n",
+ 				 payload_len);
+ 			battmgr->error = -ENODATA;
+-			return;
++			goto out_complete;
+ 		}
+ 
+ 		battmgr->unit = le32_to_cpu(resp->info.power_unit);
+@@ -1325,7 +1335,7 @@
+ 				 "invalid payload length for battery status request: %zd\n",
+ 				 payload_len);
+ 			battmgr->error = -ENODATA;
+-			return;
++			goto out_complete;
+ 		}
+ 
+ 		battmgr->status.capacity = le32_to_cpu(resp->status.capacity) * 1000;
+@@ -1388,6 +1398,7 @@
+ 		break;
+ 	}
+ 
++out_complete:
+ 	complete(&battmgr->ack);
+ }
+ 
+@@ -1403,7 +1414,8 @@
+ 	if (payload_len < sizeof(__le32)) {
+ 		dev_warn(battmgr->dev, "invalid payload length for %#x: %zd\n",
+ 			 opcode, len);
+-		return;
++		battmgr->error = -ENODATA;
++		goto out_complete;
+ 	}
+ 
+ 	switch (opcode) {
+@@ -1415,7 +1427,7 @@
+ 					 "invalid payload length for BATT_MODEL_NAME request: %zd\n",
+ 					 payload_len);
+ 				battmgr->error = -ENODATA;
+-				return;
++				goto out_complete;
+ 			}
+ 		} else {
+ 			if (payload_len != sizeof(resp->intval)) {
+@@ -1423,7 +1435,7 @@
+ 					 "invalid payload length for %#x request: %zd\n",
+ 					 property, payload_len);
+ 				battmgr->error = -ENODATA;
+-				return;
++				goto out_complete;
+ 			}
+ 
+ 			battmgr->error = le32_to_cpu(resp->intval.result);
+@@ -1482,7 +1494,7 @@
+ 			battmgr->info.last_full_capacity = le32_to_cpu(resp->intval.value);
+ 			break;
+ 		case BATT_MODEL_NAME:
+-			strscpy(battmgr->info.model_number, resp->strval.model, BATTMGR_STRING_LEN);
++			qcom_battmgr_sc8280xp_strcpy(battmgr->info.model_number, resp->strval.model);
+ 			break;
+ 		case BATT_TTF_AVG:
+ 			battmgr->status.charge_time = le32_to_cpu(resp->intval.value);
+@@ -1492,9 +1504,6 @@
+ 			break;
+ 		case BATT_RESISTANCE:
+ 			battmgr->status.resistance = le32_to_cpu(resp->intval.value);
+-			break;
+-		case BATT_POWER_NOW:
+-			battmgr->status.power_now = le32_to_cpu(resp->intval.value);
+ 			break;
+ 		case BATT_CHG_CTRL_START_THR:
+ 			battmgr->info.charge_ctrl_start = le32_to_cpu(resp->intval.value);
+@@ -1514,7 +1523,7 @@
+ 				 "invalid payload length for %#x request: %zd\n",
+ 				 property, payload_len);
+ 			battmgr->error = -ENODATA;
+-			return;
++			goto out_complete;
+ 		}
+ 
+ 		battmgr->error = le32_to_cpu(resp->intval.result);
+@@ -1555,7 +1564,7 @@
+ 				 "invalid payload length for %#x request: %zd\n",
+ 				 property, payload_len);
+ 			battmgr->error = -ENODATA;
+-			return;
++			goto out_complete;
+ 		}
+ 
+ 		battmgr->error = le32_to_cpu(resp->intval.result);
+@@ -1685,6 +1694,10 @@
+ 	else
+ 		battmgr->variant = QCOM_BATTMGR_SM8350;
+ 
++	/* SM8350 reports charge capacities in mAh. */
++	if (battmgr->variant == QCOM_BATTMGR_SM8350)
++		battmgr->unit = QCOM_BATTMGR_UNIT_mAh;
++
+ 	ret = qcom_battmgr_charge_control_thresholds_init(battmgr);
+ 	if (ret < 0)
+ 		return dev_err_probe(dev, ret,
+--- a/drivers/soc/qcom/qcom_pd_mapper.c
++++ b/drivers/soc/qcom/qcom_pd_mapper.c
+@@ -659,6 +659,7 @@
+ 	{ .compatible = "qcom,sm8150", .data = sm8150_domains, },
+ 	{ .compatible = "qcom,sm8250", .data = sm8250_domains, },
+ 	{ .compatible = "qcom,sm8350", .data = sm8350_domains, },
++	{ .compatible = "qcom,lahaina", .data = sm8350_domains, },
+ 	{ .compatible = "qcom,sm8450", .data = sm8350_domains, },
+ 	{ .compatible = "qcom,sm8550", .data = sm8550_domains, },
+ 	{ .compatible = "qcom,sm8650", .data = sm8550_domains, },
+--- a/drivers/soc/qcom/ubwc_config.c
++++ b/drivers/soc/qcom/ubwc_config.c
+@@ -134,6 +134,11 @@
+ 	{ .compatible = "qcom,sa8540p", .data = &ubwc_4_0_hbb16, },
+ 	{ .compatible = "qcom,sa8775p", .data = &sa8775p_data, },
+ 	{ .compatible = "qcom,sar2130p", .data = &ubwc_3_1_hbb13 },
++	/*
++	 * Odin's bootloader DTBO overrides the root compatible with the
++	 * downstream Lahaina (SM8350) name.  Provide the same UBWC config.
++	 */
++	{ .compatible = "qcom,lahaina", .data = &ubwc_4_0_hbb16 },
+ 	{ .compatible = "qcom,sc7180", .data = &ubwc_2_0_hbb14, },
+ 	{ .compatible = "qcom,sc7280", .data = &ubwc_3_1_hbb14, },
+ 	{ .compatible = "qcom,sc8180x", .data = &ubwc_3_1_hbb16, },
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -14,10 +14,12 @@
+ #include <linux/regmap.h>
+ #include <linux/reset.h>
+ #include <linux/slab.h>
++#include <linux/string.h>
+ #include <linux/pm_wakeirq.h>
+ #include <linux/slimbus.h>
+ #include <linux/soundwire/sdw.h>
+ #include <linux/soundwire/sdw_registers.h>
++#include <linux/workqueue.h>
+ #include <sound/pcm_params.h>
+ #include <sound/soc.h>
+ #include "bus.h"
+@@ -197,6 +199,7 @@
+ #endif
+ 	struct completion broadcast;
+ 	struct completion enumeration;
++	struct work_struct status_work;
+ 	/* Port alloc/free lock */
+ 	struct mutex port_lock;
+ 	struct clk *hclk;
+@@ -715,7 +718,7 @@
+ static irqreturn_t qcom_swrm_irq_handler(int irq, void *dev_id)
+ {
+ 	struct qcom_swrm_ctrl *ctrl = dev_id;
+-	u32 value, intr_sts, intr_sts_masked, slave_status;
++	u32 value, intr_sts, intr_sts_masked;
+ 	u32 i;
+ 	int devnum;
+ 	int ret = IRQ_HANDLED;
+@@ -738,22 +741,16 @@
+ 					dev_err_ratelimited(ctrl->dev,
+ 					    "no slave alert found.spurious interrupt\n");
+ 				} else {
+-					sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++					schedule_work(&ctrl->status_work);
+ 				}
+ 
+ 				break;
+ 			case SWRM_INTERRUPT_STATUS_NEW_SLAVE_ATTACHED:
+ 			case SWRM_INTERRUPT_STATUS_CHANGE_ENUM_SLAVE_STATUS:
+ 				dev_dbg_ratelimited(ctrl->dev, "SWR new slave attached\n");
+-				ctrl->reg_read(ctrl, SWRM_MCP_SLV_STATUS, &slave_status);
+-				if (ctrl->slave_status == slave_status) {
+-					dev_dbg(ctrl->dev, "Slave status not changed %x\n",
+-						slave_status);
+-				} else {
+-					qcom_swrm_get_device_status(ctrl);
+-					qcom_swrm_enumerate(&ctrl->bus);
+-					sdw_handle_slave_status(&ctrl->bus, ctrl->status);
+-				}
++				qcom_swrm_get_device_status(ctrl);
++				qcom_swrm_enumerate(&ctrl->bus);
++				schedule_work(&ctrl->status_work);
+ 				break;
+ 			case SWRM_INTERRUPT_STATUS_MASTER_CLASH_DET:
+ 				dev_err_ratelimited(ctrl->dev,
+@@ -876,6 +873,44 @@
+ 	return false;
+ }
+ 
++static void qcom_swrm_status_work(struct work_struct *work)
++{
++	struct qcom_swrm_ctrl *ctrl = container_of(work, struct qcom_swrm_ctrl,
++						   status_work);
++	enum sdw_slave_status prev_status[SDW_MAX_DEVICES + 1];
++	bool status_changed = false;
++	int ret, i;
++
++	ret = pm_runtime_get_sync(ctrl->dev);
++	if (ret < 0 && ret != -EACCES) {
++		dev_err(ctrl->dev, "status work resume failed %d\n", ret);
++		pm_runtime_put_noidle(ctrl->dev);
++		return;
++	}
++
++	memcpy(prev_status, ctrl->status, sizeof(prev_status));
++	sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++
++	/*
++	 * Handling an alert clears the slave interrupt, but the controller
++	 * does not raise an attach interrupt for the ALERT -> ATTACHED
++	 * transition. Refresh the hardware status so the slave leaves
++	 * SDW_SLAVE_ALERT and codec callbacks are notified.
++	 */
++	qcom_swrm_get_device_status(ctrl);
++	for (i = 0; i < ARRAY_SIZE(prev_status); i++) {
++		if (ctrl->status[i] != prev_status[i]) {
++			status_changed = true;
++			break;
++		}
++	}
++	if (status_changed)
++		sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++
++	pm_runtime_mark_last_busy(ctrl->dev);
++	pm_runtime_put_autosuspend(ctrl->dev);
++}
++
+ static int qcom_swrm_init(struct qcom_swrm_ctrl *ctrl)
+ {
+ 	u32 val;
+@@ -1617,6 +1652,7 @@
+ 	ctrl->bus.port_ops = &qcom_swrm_port_ops;
+ 	ctrl->bus.compute_params = &qcom_swrm_compute_params;
+ 	ctrl->bus.clk_stop_timeout = 300;
++	INIT_WORK(&ctrl->status_work, qcom_swrm_status_work);
+ 
+ 	ret = qcom_swrm_get_port_config(ctrl);
+ 	if (ret)
+@@ -1681,6 +1717,14 @@
+ 	qcom_swrm_init(ctrl);
+ 	wait_for_completion_timeout(&ctrl->enumeration,
+ 				    msecs_to_jiffies(TIMEOUT_MS));
++	/*
++	 * The initial attach interrupt may be missed if a slave came out of
++	 * reset before interrupts were unmasked. Refresh the status and run
++	 * enumeration/status handling explicitly to avoid waiting forever.
++	 */
++	qcom_swrm_get_device_status(ctrl);
++	qcom_swrm_enumerate(&ctrl->bus);
++	sdw_handle_slave_status(&ctrl->bus, ctrl->status);
+ 	ret = qcom_swrm_register_dais(ctrl);
+ 	if (ret)
+ 		goto err_master_add;
+@@ -1715,6 +1759,7 @@
+ {
+ 	struct qcom_swrm_ctrl *ctrl = dev_get_drvdata(&pdev->dev);
+ 
++	cancel_work_sync(&ctrl->status_work);
+ 	sdw_bus_master_delete(&ctrl->bus);
+ 	clk_disable_unprepare(ctrl->hclk);
+ }
+@@ -1730,7 +1775,6 @@
+ 	}
+ 
+ 	clk_prepare_enable(ctrl->hclk);
+-	enable_irq(ctrl->irq);
+ 
+ 	if (ctrl->clock_stop_not_supported) {
+ 		reinit_completion(&ctrl->enumeration);
+@@ -1747,7 +1791,8 @@
+ 		wait_for_completion_timeout(&ctrl->enumeration,
+ 					    msecs_to_jiffies(TIMEOUT_MS));
+ 		qcom_swrm_get_device_status(ctrl);
+-		sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++		qcom_swrm_enumerate(&ctrl->bus);
++		schedule_work(&ctrl->status_work);
+ 	} else {
+ 		reset_control_reset(ctrl->audio_cgcr);
+ 
+@@ -1781,6 +1826,8 @@
+ 		if (ret < 0)
+ 			dev_err(ctrl->dev, "bus failed to exit clock stop %d\n", ret);
+ 	}
++
++	enable_irq(ctrl->irq);
+ 
+ 	return 0;
+ }
+--- a/drivers/usb/typec/mux/fsa4480.c
++++ b/drivers/usb/typec/mux/fsa4480.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <linux/bits.h>
++#include <linux/delay.h>
+ #include <linux/i2c.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+@@ -250,7 +251,7 @@
+ 	struct typec_mux_desc mux_desc = { };
+ 	struct fsa4480 *fsa;
+ 	int val = 0;
+-	int ret;
++	int ret, i;
+ 
+ 	fsa = devm_kzalloc(dev, sizeof(*fsa), GFP_KERNEL);
+ 	if (!fsa)
+@@ -271,9 +272,18 @@
+ 	if (ret && ret != -ENODEV)
+ 		return dev_err_probe(dev, ret, "Failed to get regulator\n");
+ 
+-	ret = regmap_read(fsa->regmap, FSA4480_DEVICE_ID, &val);
+-	if (ret)
+-		return dev_err_probe(dev, -ENODEV, "FSA4480 not found\n");
++	/* The chip can briefly NACK right after its supply is enabled. */
++	usleep_range(5000, 6000);
++	for (i = 0; i < 10; i++) {
++		ret = regmap_read(fsa->regmap, FSA4480_DEVICE_ID, &val);
++		if (!ret)
++			break;
++		usleep_range(10000, 11000);
++	}
++	if (ret) {
++		dev_err(dev, "FSA4480 not found (last error %d), deferring\n", ret);
++		return -EPROBE_DEFER;
++	}
+ 
+ 	dev_dbg(dev, "Found FSA4480 v%lu.%lu (Vendor ID = %lu)\n",
+ 		FIELD_GET(FSA4480_DEVICE_ID_VERSION_ID, val),
+--- a/net/bluetooth/hci_core.c
++++ b/net/bluetooth/hci_core.c
+@@ -4273,9 +4273,20 @@
+ 		if (test_bit(HCI_RESET, &hdev->flags) ||
+ 		    hci_dev_test_flag(hdev, HCI_CMD_DRAIN_WORKQUEUE))
+ 			cancel_delayed_work(&hdev->cmd_timer);
+-		else
++		else {
++			unsigned long cmd_timeout = HCI_CMD_TIMEOUT;
++
++			/* QCA WCN6855 firmware download over 115200 baud queues
++			 * ~200 KiB of vendor segments before the final
++			 * synchronously acknowledged segment; let it drain
++			 * during HCI init instead of aborting after 2 seconds.
++			 */
++			if (test_bit(HCI_INIT, &hdev->flags))
++				cmd_timeout = msecs_to_jiffies(60000);
++
+ 			queue_delayed_work(hdev->workqueue, &hdev->cmd_timer,
+-					   HCI_CMD_TIMEOUT);
++					   cmd_timeout);
++		}
+ 		rcu_read_unlock();
+ 	}
+ }
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -4480,6 +4480,15 @@
+ 		 * the status.
+ 		 */
+ 		*status = skb->data[0];
++		if (*status || *opcode == 0xfc00 || *opcode == 0xfc48 ||
++		    *opcode == 0xfc17) {
++			u8 hex[16];
++			int n = min_t(int, skb->len, sizeof(hex));
++
++			memcpy(hex, skb->data, n);
++			bt_dev_warn(hdev, "vendor cc 0x%4.4x status 0x%2.2x len %u data %*ph",
++				    *opcode, *status, skb->len, n, hex);
++		}
+ 	}
+ 
+ 	handle_cmd_cnt_and_timer(hdev, ev->ncmd);
+@@ -4591,6 +4600,10 @@
+ 
+ 	*opcode = __le16_to_cpu(ev->opcode);
+ 	*status = ev->status;
++
++	if (ev->status && *opcode == 0xfc00)
++		bt_dev_warn(hdev, "vendor cs 0x%4.4x status 0x%2.2x ncmd %u",
++			    *opcode, ev->status, ev->ncmd);
+ 
+ 	bt_dev_dbg(hdev, "opcode 0x%4.4x", *opcode);
+ 
+--- a/sound/soc/codecs/cs35l41.c
++++ b/sound/soc/codecs/cs35l41.c
+@@ -416,6 +416,7 @@
+ 	if (status[3] & CS35L41_OTP_BOOT_DONE) {
+ 		regmap_update_bits(cs35l41->regmap, CS35L41_IRQ1_MASK4,
+ 				   CS35L41_OTP_BOOT_DONE, CS35L41_OTP_BOOT_DONE);
++		ret = IRQ_HANDLED;
+ 	}
+ 
+ 	/*
+@@ -1307,9 +1308,20 @@
+ 
+ 	irq_pol = cs35l41_gpio_config(cs35l41->regmap, &cs35l41->hw_cfg);
+ 
++	/*
++	 * Use an edge trigger even though the INTB output is a level signal.
++	 * If an interrupt source stays latched without a registered handler
++	 * (e.g. bit 16 on CS35L41 B2), a level-triggered IRQ returns
++	 * IRQ_NONE endlessly and is eventually disabled by the kernel.
++	 */
++	if (irq_pol & IRQF_TRIGGER_LOW)
++		irq_pol = (irq_pol & ~IRQF_TRIGGER_MASK) | IRQF_TRIGGER_FALLING;
++	else if (irq_pol & IRQF_TRIGGER_HIGH)
++		irq_pol = (irq_pol & ~IRQF_TRIGGER_MASK) | IRQF_TRIGGER_RISING;
++
+ 	/* Set interrupt masks for critical errors */
+ 	regmap_write(cs35l41->regmap, CS35L41_IRQ1_MASK1,
+-		     CS35L41_INT1_MASK_DEFAULT);
++		     CS35L41_INT1_MASK_DEFAULT | BIT(16));
+ 	if (cs35l41->hw_cfg.bst_type == CS35L41_SHD_BOOST_PASS ||
+ 	    cs35l41->hw_cfg.bst_type == CS35L41_SHD_BOOST_ACTV)
+ 		regmap_update_bits(cs35l41->regmap, CS35L41_IRQ1_MASK3, CS35L41_INT3_PLL_LOCK_MASK,
+--- a/sound/soc/codecs/lpass-tx-macro.c
++++ b/sound/soc/codecs/lpass-tx-macro.c
+@@ -1918,8 +1918,8 @@
+ 	{"TX SMIC MUX0", "SWR_MIC7", "TX SWR_INPUT7"},
+ 	{"TX SMIC MUX0", "SWR_MIC8", "TX SWR_INPUT8"},
+ 	{"TX SMIC MUX0", "SWR_MIC9", "TX SWR_INPUT9"},
+-	{"TX SMIC MUX0", "SWR_MIC10", "TX SWR_INPUT11"},
+-	{"TX SMIC MUX0", "SWR_MIC11", "TX SWR_INPUT10"},
++	{"TX SMIC MUX0", "SWR_MIC10", "TX SWR_INPUT10"},
++	{"TX SMIC MUX0", "SWR_MIC11", "TX SWR_INPUT11"},
+ 
+ 	{"TX DEC1 MUX", "SWR_MIC", "TX SMIC MUX1"},
+ 	{"TX SMIC MUX1", NULL, "TX_SWR_CLK"},
+--- a/sound/soc/codecs/wcd938x-sdw.c
++++ b/sound/soc/codecs/wcd938x-sdw.c
+@@ -1253,6 +1253,7 @@
+ 		if (ret) {
+ 			regcache_cache_only(wcd->regmap, true);
+ 			regcache_mark_dirty(wcd->regmap);
++			dev_err(dev, "regcache sync failed: %d\n", ret);
+ 			return ret;
+ 		}
+ 	}
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -1038,6 +1038,9 @@
+ 				wake_up(&afe->wait);
+ 			}
+ 			break;
++		case AFE_CMD_REMOTE_LPASS_CORE_HW_DEVOTE_REQUEST:
++			/* Expected response to the LPASS core HW devote request */
++			break;
+ 		default:
+ 			dev_err(afe->dev, "Unknown cmd 0x%x\n",	res->opcode);
+ 			break;
+--- a/sound/soc/qcom/qdsp6/q6asm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6asm-dai.c
+@@ -89,8 +89,7 @@
+ 				SNDRV_PCM_INFO_MMAP_VALID |
+ 				SNDRV_PCM_INFO_INTERLEAVED |
+ 				SNDRV_PCM_INFO_PAUSE | SNDRV_PCM_INFO_RESUME),
+-	.formats =              (SNDRV_PCM_FMTBIT_S16_LE |
+-				SNDRV_PCM_FMTBIT_S24_LE),
++	.formats =              SNDRV_PCM_FMTBIT_S16_LE,
+ 	.rates =                SNDRV_PCM_RATE_8000_48000,
+ 	.rate_min =             8000,
+ 	.rate_max =             48000,
+@@ -150,8 +149,7 @@
+ 			.rates = (SNDRV_PCM_RATE_8000_48000 |		\
+ 				  SNDRV_PCM_RATE_12000 |		\
+ 				  SNDRV_PCM_RATE_24000),		\
+-			.formats = (SNDRV_PCM_FMTBIT_S16_LE |		\
+-				    SNDRV_PCM_FMTBIT_S24_LE),		\
++			.formats = SNDRV_PCM_FMTBIT_S16_LE,		\
+ 			.channels_min = 1,				\
+ 			.channels_max = 4,				\
+ 			.rate_min =     8000,				\
+--- a/sound/soc/qcom/sm8250.c
++++ b/sound/soc/qcom/sm8250.c
+@@ -11,6 +11,8 @@
+ #include <linux/soundwire/sdw.h>
+ #include <sound/jack.h>
+ #include <linux/input-event-codes.h>
++#include <linux/string.h>
++#include <sound/cs35l41.h>
+ #include "qdsp6/q6afe.h"
+ #include "common.h"
+ #include "usb_offload_utils.h"
+@@ -78,6 +80,8 @@
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+ 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
++	unsigned int slot;
++	int i;
+ 
+ 	switch (cpu_dai->id) {
+ 	case PRIMARY_MI2S_RX:
+@@ -102,7 +106,18 @@
+ 			Q6AFE_LPASS_CLK_ID_TER_MI2S_IBIT,
+ 			MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
+ 		snd_soc_dai_set_fmt(cpu_dai, fmt);
+-		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
++		for_each_rtd_codec_dais(rtd, i, codec_dai) {
++			snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
++			if (strcmp(codec_dai->driver->name, "cs35l41-pcm") != 0)
++				continue;
++			slot = i;
++			snd_soc_dai_set_sysclk(codec_dai, CS35L41_CLKID_SCLK,
++					       MI2S_BCLK_RATE, SND_SOC_CLOCK_IN);
++			snd_soc_component_set_sysclk(codec_dai->component,
++						     CS35L41_CLKID_SCLK, 0,
++						     MI2S_BCLK_RATE, SND_SOC_CLOCK_IN);
++			snd_soc_dai_set_channel_map(codec_dai, 0, NULL, 1, &slot);
++		}
+ 		break;
+ 	case QUINARY_MI2S_RX:
+ 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;

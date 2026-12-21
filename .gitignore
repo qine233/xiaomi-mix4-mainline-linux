@@ -1,0 +1,10 @@
+.DS_Store
+*.img
+*.dtb
+*.ko
+*.mbn
+*.bin
+*.zst
+*.tar.*
+__pycache__/
+*.pyc

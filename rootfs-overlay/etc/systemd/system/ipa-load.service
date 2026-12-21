@@ -1,0 +1,13 @@
+[Unit]
+Description=Load Qualcomm IPA driver module
+After=local-fs.target
+Before=qcom-modem.service
+ConditionPathExists=/lib/modules/7.3.10/ipa.ko
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/insmod /lib/modules/7.3.10/ipa.ko
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Start Qualcomm SM8350 SLPI and CDSP remoteprocs
+After=local-fs.target qrtr-ns.service
+Wants=qrtr-ns.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for r in /sys/class/remoteproc/remoteproc*; do n=$(cat "$r/name" 2>/dev/null); if [ "$n" = slpi ] || [ "$n" = cdsp ]; then [ "$(cat "$r/state")" = offline ] && echo start > "$r/state"; fi; done'
+
+[Install]
+WantedBy=multi-user.target

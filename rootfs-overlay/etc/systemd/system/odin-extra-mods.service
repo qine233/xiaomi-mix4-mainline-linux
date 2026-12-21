@@ -1,0 +1,12 @@
+[Unit]
+Description=Load Odin extra kernel modules (NFC, FastRPC)
+After=local-fs.target qcom-dsp.service
+Wants=qcom-dsp.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/load-extra-mods.sh
+
+[Install]
+WantedBy=multi-user.target
