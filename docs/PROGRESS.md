@@ -228,7 +228,7 @@
 - 触摸驱动：`drivers/input/touchscreen/odin-fts-spi.c`（`drivers/input/touchscreen/Kconfig`、`Makefile`）
 - Ubuntu 启动 initramfs：`out/initramfs-bringup/`、`out/initramfs-bringup.cpio.gz`（旧 run3 版 `init.run3-bringup` 备份在内）
 - 音频/UCM：`out/rootfs-overlay/usr/share/alsa/ucm2/Qualcomm/sm8250/MIX4-HiFi.conf`（同步到离线与 live rootfs）；内核相关：`sound/soc/codecs/cs35l41.c`、`lpass-tx-macro.c`、`wcd938x-sdw.c`、`sound/soc/qcom/sdw.c`、`sound/soc/qcom/qdsp6/q6asm-dai.c`、`q6afe.c`、`arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts`
-- 启动镜像：最新 **`out/odin-ubuntu-touch20-boot.img`**（37,416,960B，sha256 `5094c12220b98df2ea2aaf0b6309da64725c1e349eed538baf9a02a81769b157`；ABL DTB `out/odin-abl-all-touch20.dtb` 129,606B；cmdline `console=tty0 console=ttyMSM0,115200n8 loglevel=3 pcie_aspm=off androidboot.dtbo_idx=17`；含 iris/VPU 硬解、GPU sysfs/hwmon、`cpu-thermal`）。历史：`touch19`（modem/IPA、`sensors`、温度）、`touch18`（音频/UCM 等）、`touch17`（麦克风直连 ALSA 首次可用、CS35L41 IRQ 修复）、`touch16`（LPASS v9.2 txmacro）、`touch10–touch15`（音频/UCM/电量/UCSI 等）、`touch9`（WiFi/BT 全部可用）、`touch1`（触摸首版）、`out/odin-ubuntu-boot-notouch.img`、`out/odin-bringup-boot.img`（run3 调试旧镜像）
+- 启动镜像：最新 **`out/odin-ubuntu-touch21-boot.img`**（37,543,936B，sha256 `acd3633a0cbf1463954d308ab57f4e468b6168c67d46ec3a18adcb4870156495`；ABL DTB `out/odin-abl-all-touch21.dtb` 129,862B；cmdline `console=tty0 console=ttyMSM0,115200n8 loglevel=3 pcie_aspm=off androidboot.dtbo_idx=17`；内置红外 `IR_SPI`、线性马达 `AW8697`、`NFC`、`FastRPC`、`PM8350C Flash LED`、`PM8008`）。历史：`touch20`（iris/VPU 硬解、GPU sysfs/hwmon、`cpu-thermal`）、`touch19`（modem/IPA、`sensors`、温度）、`touch18`（音频/UCM 等）、`touch17`（麦克风直连 ALSA 首次可用、CS35L41 IRQ 修复）、`touch16`（LPASS v9.2 txmacro）、`touch10–touch15`（音频/UCM/电量/UCSI 等）、`touch9`（WiFi/BT 全部可用）、`touch1`（触摸首版）、`out/odin-ubuntu-boot-notouch.img`、`out/odin-bringup-boot.img`（run3 调试旧镜像）
 - WiFi 最终固件：`out/wifi-final/`（`amss.bin.zst`、`m3.bin.zst`、`board-2.bin`、`board-2.bin.zst`）；live sda35（`/lib/firmware/ath11k/WCN6855/hw1.1/`）、离线 rootfs、`out/initramfs-bringup/` 哈希已全部一致（`amss 0aec85ea…`、`m3 e06cc4d5…`、`board-2.bin 038128f5…`、`board-2.bin.zst 18d7938f…`、`regdb 76d2d704…`），旧 uncompressed `amss.bin`/`m3.bin` 已清理；备份在 `out/fw-backup-touch8/`
 - 串口命令/采集脚本：`scripts/serial_cmd.py`、`scripts/serial_mon.py`、`scripts/usb_serial_capture.py`、`scripts/evmon.py`
 - 分区/rootfs 工具：`scripts/patch_gpt_sda35.py`、`scripts/prepare_ubuntu_rootfs.py`、`scripts/pack_ubuntu_rootfs.py`、`scripts/make_abl_dtb.py`、`scripts/pack_odin_boot.py`
@@ -323,3 +323,22 @@
 - `out/odin-abl-all-touch20.dtb`：129,606 B，sha256 `ee830928e6d1ca1cd823412e49ecbd23c71379e9c5001c67e6fbd27ec56ca621`。
 - `out/odin-ubuntu-touch20-boot.img`：37,416,960 B，sha256 `5094c12220b98df2ea2aaf0b6309da64725c1e349eed538baf9a02a81769b157`；cmdline 同 touch19（`console=tty0 console=ttyMSM0,115200n8 loglevel=3 pcie_aspm=off androidboot.dtbo_idx=17`）。
 - 回归确认：`ipa-load`、`qcom-modem`、`rmtfs`（只读 `-r`）、`tqftpserv`、`qrtr-ns`、`ModemManager`、`iris-load` 全部 active；`remoteproc1` running；WiFi `wlp1s0` UP、`/dev/dri/renderD128`、`/dev/video0`、`/dev/video1`、`/dev/snd/controlC0`、触摸均正常；live sda35 已 `sync`，临时测试文件已清理。
+
+---
+
+## 12. 剩余外设补齐与 GitHub 开源仓库（touch21，2026-12-22）
+
+### 12.1 touch21 新增内核内置与真机验证通过项
+- **红外遥控（IR-SPI）**：开启 `CONFIG_RC_CORE=y`、`CONFIG_LIRC=y`、`CONFIG_IR_SPI=y`；启动生成 `/dev/lirc0`（`/sys/class/rc/rc0`，`raw IR transmitter`），实测 38kHz 载波写入脉冲成功（`IR_SPI_TX_OK bytes=12`）。
+- **线性马达（Awinic AW8697）**：新增主线 `input-ff` 驱动 `drivers/input/misc/aw8697.c`（`CONFIG_INPUT_AW8697=y`）并在 `sm8350-xiaomi-odin.dts` 启用 `&i2c6` 下 `haptics@5a`（GPIO155 复位）；真机读出芯片 ID `0x97`，注册 `/dev/input/event0`（`aw8697-haptics`），实测 `EVIOCSFF` + `EV_FF` 触发 150ms 震动通过（`AW8697_BUZZ_OK`）。
+- **SLPI + CDSP 协处理器**：从只读 `modem_a` 提取 `slpi.{mdt,b00..b24,jsn}` 与 `cdsp.{mdt,b00..b15,jsn}`，新增 `/etc/systemd/system/qcom-dsp.service` 开机自动启动；冷启动后 `adsp`、`modem`、`slpi`、`cdsp` 四个 remoteproc 全部 `running`，QRTR 上线 `Snapdragon Sensor Core service`。
+- **NFC / FastRPC / Flash LED / PM8008 内置**：
+  - NFC（NXP SN1x0，`nxp-nci_i2c`）生成 `/sys/class/nfc/nfc0`。
+  - FastRPC 生成 `/dev/fastrpc-{adsp,cdsp,cdsp-secure,sdsp}`。
+  - PM8350C 闪光灯生成 `/sys/class/leds/white:flash`（`max_brightness=255`）。
+  - PM8008 相机 PMIC 注册 7 路 LDO。
+- **冷启动全项回归（touch21）**：`ipa-load`、`qcom-modem`、`qcom-dsp`、`rmtfs`、`tqftpserv`、`qrtr-ns`、`ModemManager`、`iris-load` 全部 `active`；开机自动完成 SIM 激活并连上中国联通 **5G NR**（`qmapmux0.0` 已获 IPv4+IPv6）；WiFi `wlp1s0` UP；`/dev/video0` `/dev/video1` 就绪。
+- **桌面应用补充**：设备端已安装 `chatty`（短信前端）与原生 ARM64 `.deb` 版 `chromium` 156（来自 `ppa:xtradeb/apps`）；已禁用 `flash-kernel` 无效平台 hook。
+
+### 12.2 GitHub 仓库
+- 已创建公开仓库：`https://github.com/qine233/xiaomi-mix4-mainline-linux`（本地目录 `/Users/zhouzhou/.gemini/antigravity/scratch/linux-odin-repo`），收录完整内核统一补丁、DTS、独立驱动、Kconfig、rootfs-overlay、脚本与本进度文档（无私有固件与敏感标识）。

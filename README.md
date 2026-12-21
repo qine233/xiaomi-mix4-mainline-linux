@@ -29,15 +29,10 @@ Mainline **Linux 7.3.10 + Ubuntu 26.04.1 ARM64 (GNOME)** bring-up for **Xiaomi M
 | DSP Remoteprocs | ADSP, MPSS, SLPI, CDSP | Working | All 4 remoteprocs running; `Snapdragon Sensor Core` QRTR service active |
 | FastRPC | `qcom,fastrpc` | Working | `/dev/fastrpc-{adsp,cdsp,cdsp-secure,sdsp}` |
 | NFC | NXP SN1x0 (`nxp-nci_i2c`) | Working | `/sys/class/nfc/nfc0` probed |
-| Flash LED | PM8350C Flash (`leds-qcom-flash`) | Working | `/sys/class/leds/white:flash` |
+| Flash LED | PM8350C Flash (`leds-qcom-flash`) | Working | `/sys/class/leds/white:flash` (`max_brightness=255`) |
 | Camera PMIC | Qualcomm PM8008 (`qcom-pm8008`) | Working | 7 LDO regulators registered |
-
-### In Progress (Code/DTS Ready, Pending Next Boot Build `touch21`)
-
-| Subsystem | Hardware / Driver | Status | Notes |
-| --- | --- | --- | --- |
-| IR Blaster | SPI IR LED (`ir-spi`) | Ready for build | DTS `ir-spi-led` + `CONFIG_RC_CORE=y` / `CONFIG_LIRC=y` / `CONFIG_IR_SPI=y` |
-| Linear Haptics | Awinic AW8697 (`drivers/aw8697.c`) | Ready for build | Custom mainline `input-ff` driver + `&i2c6` `aw8697@5a` DTS node |
+| IR Blaster | SPI IR LED (`ir-spi`) | Working | `/dev/lirc0` (`/sys/class/rc/rc0`), 38 kHz raw TX verified on `touch21` |
+| Linear Haptics | Awinic AW8697 (`drivers/aw8697.c`) | Working | Custom mainline `input-ff` driver (`chipid=0x97`, `/dev/input/event0`), vibration verified on `touch21` |
 
 ### Not Yet Supported / Known Limitations
 
