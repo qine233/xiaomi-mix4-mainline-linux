@@ -383,3 +383,9 @@
   - **4/4 协处理器全部 `running`**：`adsp`、`modem`、`slpi`、`cdsp`。
   - **SLPI 传感器冷启动即用**：`monitor-sensor` 自动上报加速度计朝向（`left-up` / `tilted-up`）、环境光（`65 Lux`）与指南针（`74.4°`）。
   - **网络 / 音频 / 外设**：WiFi `wlp1s0` 与 5G `qmapmux0.0`（IPv4+IPv6）冷启动自动就绪；`TERT_MI2S_RX Audio Mixer MultiMedia1` 默认 `[on]`、PipeWire `Speaker playback` + `Main microphone` 就绪；`/dev/video0` `/dev/video1` `/dev/dri/renderD128` `/dev/lirc0` `/sys/class/nfc/nfc0` `/sys/class/leds/white:flash` 全部就绪。
+
+### 13.6 `touch24`：电源键 / 音量下、休眠唤醒、自动旋转修复（2026-12-22）
+- **电源键与音量下失效根因**：`CONFIG_POWER_RESET_QCOM_PON=m`（PMK8350 PON 父驱动未加载），导致子节点 `pwrkey`/`resin` 从未被创建，休眠后无法唤醒。改为 `=y`（同时 `CONFIG_RTC_DRV_PM8XXX=y`），`touch24` 上 `pmic_pwrkey`（KEY_POWER，wakeup enabled）与 `pmic_resin`（KEY_VOLUMEDOWN）均已注册。
+- **休眠**：新增 `/etc/systemd/sleep.conf.d/10-odin-s2idle.conf`（`MemorySleepMode=s2idle`）；`rtcwake -m mem` 实测 s2idle 进入并恢复正常，恢复后 GDM、hexagonrpcd、ModemManager、WiFi、5G 均正常。
+- **自动旋转**：修补 `iio-sensor-proxy 3.9` 竞态（GNOME 在 SSC 加速度计异步初始化完成前 Claim，导致从未开启轮询），并在 `81-odin-ssc-sensors.rules` 设置 `ACCEL_MOUNT_MATRIX="-1, 0, 0; 0, -1, 0; 0, 0, 1"`（Android 坐标系 → iio-sensor-proxy 坐标系），方向已校正。
+- 镜像：`out/odin-ubuntu-touch24-boot.img`（sha256 `fc9f3919250c8f027e0cad83ebc3251786b3eea6541293956df8f6ebc1ea768f`）。
