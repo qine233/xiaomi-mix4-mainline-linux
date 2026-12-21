@@ -228,7 +228,7 @@
 - 触摸驱动：`drivers/input/touchscreen/odin-fts-spi.c`（`drivers/input/touchscreen/Kconfig`、`Makefile`）
 - Ubuntu 启动 initramfs：`out/initramfs-bringup/`、`out/initramfs-bringup.cpio.gz`（旧 run3 版 `init.run3-bringup` 备份在内）
 - 音频/UCM：`out/rootfs-overlay/usr/share/alsa/ucm2/Qualcomm/sm8250/MIX4-HiFi.conf`（同步到离线与 live rootfs）；内核相关：`sound/soc/codecs/cs35l41.c`、`lpass-tx-macro.c`、`wcd938x-sdw.c`、`sound/soc/qcom/sdw.c`、`sound/soc/qcom/qdsp6/q6asm-dai.c`、`q6afe.c`、`arch/arm64/boot/dts/qcom/sm8350-xiaomi-odin.dts`
-- 启动镜像：最新 **`out/odin-ubuntu-touch21-boot.img`**（37,543,936B，sha256 `acd3633a0cbf1463954d308ab57f4e468b6168c67d46ec3a18adcb4870156495`；ABL DTB `out/odin-abl-all-touch21.dtb` 129,862B；cmdline `console=tty0 console=ttyMSM0,115200n8 loglevel=3 pcie_aspm=off androidboot.dtbo_idx=17`；内置红外 `IR_SPI`、线性马达 `AW8697`、`NFC`、`FastRPC`、`PM8350C Flash LED`、`PM8008`）。历史：`touch20`（iris/VPU 硬解、GPU sysfs/hwmon、`cpu-thermal`）、`touch19`（modem/IPA、`sensors`、温度）、`touch18`（音频/UCM 等）、`touch17`（麦克风直连 ALSA 首次可用、CS35L41 IRQ 修复）、`touch16`（LPASS v9.2 txmacro）、`touch10–touch15`（音频/UCM/电量/UCSI 等）、`touch9`（WiFi/BT 全部可用）、`touch1`（触摸首版）、`out/odin-ubuntu-boot-notouch.img`、`out/odin-bringup-boot.img`（run3 调试旧镜像）
+- 启动镜像：最新 **`out/odin-ubuntu-touch22-boot.img`**（37,986,304B，sha256 `320181de823369955400a82797e3101aab08ebc5ceb6abe630903d0796d6e282`；ABL DTB `out/odin-abl-all-touch22.dtb` 129,862B；cmdline `console=tty0 console=ttyMSM0,115200n8 loglevel=3 pcie_aspm=off androidboot.dtbo_idx=17`；新增 Waydroid 所需 `binderfs`、`PSI`、`FUSE`、`OverlayFS`、`veth`/`bridge`、`nftables`）。历史：`touch21`（红外 `IR_SPI`、线性马达 `AW8697`、`NFC`、`FastRPC`、`Flash LED`、`PM8008`）、`touch20`（iris/VPU 硬解、GPU sysfs/hwmon、`cpu-thermal`）、`touch19`（modem/IPA、`sensors`、温度）、`touch18`（音频/UCM 等）
 - WiFi 最终固件：`out/wifi-final/`（`amss.bin.zst`、`m3.bin.zst`、`board-2.bin`、`board-2.bin.zst`）；live sda35（`/lib/firmware/ath11k/WCN6855/hw1.1/`）、离线 rootfs、`out/initramfs-bringup/` 哈希已全部一致（`amss 0aec85ea…`、`m3 e06cc4d5…`、`board-2.bin 038128f5…`、`board-2.bin.zst 18d7938f…`、`regdb 76d2d704…`），旧 uncompressed `amss.bin`/`m3.bin` 已清理；备份在 `out/fw-backup-touch8/`
 - 串口命令/采集脚本：`scripts/serial_cmd.py`、`scripts/serial_mon.py`、`scripts/usb_serial_capture.py`、`scripts/evmon.py`
 - 分区/rootfs 工具：`scripts/patch_gpt_sda35.py`、`scripts/prepare_ubuntu_rootfs.py`、`scripts/pack_ubuntu_rootfs.py`、`scripts/make_abl_dtb.py`、`scripts/pack_odin_boot.py`
@@ -342,3 +342,17 @@
 
 ### 12.2 GitHub 仓库
 - 已创建公开仓库：`https://github.com/qine233/xiaomi-mix4-mainline-linux`（本地目录 `/Users/zhouzhou/.gemini/antigravity/scratch/linux-odin-repo`），收录完整内核统一补丁、DTS、独立驱动、Kconfig、rootfs-overlay、脚本与本进度文档（无私有固件与敏感标识）。
+
+---
+
+## 13. Waydroid（Android 13 容器）打通与 SLPI 传感器现状（touch22，2026-12-22）
+
+### 13.1 Waydroid 1.6.3 + LineageOS 20（Android 13 ARM64）真机运行通过
+- **内核配置（`touch22`）**：在 `scripts/odin-bringup.config` 内置 `CONFIG_ANDROID_BINDER_IPC=y`、`CONFIG_ANDROID_BINDERFS=y`、`CONFIG_PSI=y`、`CONFIG_FUSE_FS=y`、`CONFIG_OVERLAY_FS=y`、`CONFIG_VETH=y`、`CONFIG_BRIDGE=y`、`CONFIG_BRIDGE_NETFILTER=y`、`CONFIG_NF_TABLES=y`、`CONFIG_NF_TABLES_INET=y`；补充编译并持久化了 8 个 `nftables` NAT/conntrack 模块（`nf_defrag_ipv4/6`、`nf_conntrack`、`nf_nat`、`nft_chain_nat`、`nft_ct`、`nft_nat`、`nft_masq`）及开机自动加载服务 `/etc/systemd/system/waydroid-mods.service`（`/usr/local/sbin/load-waydroid-mods.sh`）。
+- **网络适配**：将 `/usr/lib/waydroid/data/scripts/waydroid-net.sh` 中 `LXC_USE_NFT` 设为 `true`，`waydroid0` 网桥（`192.168.240.1/24`）及 NAT 正常启动。
+- **安装与实测**：使用 Waydroid `resolute` 源安装 `waydroid 1.6.3` + `python3-gbinder 1.3.1`；从 Mac 端 `aria2c` 下载并校验 LineageOS 20 ARM64（VANILLA system + MAINLINE vendor）镜像后通过局域网导入 `/usr/share/waydroid-extra/images/` 并 `waydroid init -f`。
+- **验证结果**：`waydroid status` 显示 `Session: RUNNING`、`Container: RUNNING`、`IP address: 192.168.240.112`、`Vendor type: MAINLINE`、`Wayland display: wayland-0`；`waydroid shell getprop sys.boot_completed` = `1`、`ro.build.version.release` = `13`；`waydroid show-full-ui` 已在桌面拉起完整 Android 13 界面。
+
+### 13.2 SLPI 传感器中枢（libssc / hexagonrpcd）阶段记录
+- 已在设备原机编译安装 `libssc 0.4.3` 与开启 `-Dssc-support=enabled` 的 `iio-sensor-proxy 3.9`，安装 `hexagonrpcd 0.4.0`，并从只读 vendor/persist/dsp_a 提取了传感器配置、校准注册表与 `sdsp` 库。
+- 当前阻塞：`hexagonrpcd 0.4.0` 在 SM8350 SLPI 读取目录 FastRPC 时报 `Could not read from directory: Function not implemented`，导致 SLPI 传感器注册表暂未加载（待后续升级带 `opendir/readdir` RPC 支持的 `hexagonrpcd`）。

@@ -1,0 +1,12 @@
+[Unit]
+Description=Load nftables modules for Waydroid
+After=local-fs.target
+Before=waydroid-container.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/load-waydroid-mods.sh
+
+[Install]
+WantedBy=multi-user.target

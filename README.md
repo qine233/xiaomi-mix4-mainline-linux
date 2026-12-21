@@ -33,6 +33,7 @@ Mainline **Linux 7.3.10 + Ubuntu 26.04.1 ARM64 (GNOME)** bring-up for **Xiaomi M
 | Camera PMIC | Qualcomm PM8008 (`qcom-pm8008`) | Working | 7 LDO regulators registered |
 | IR Blaster | SPI IR LED (`ir-spi`) | Working | `/dev/lirc0` (`/sys/class/rc/rc0`), 38 kHz raw TX verified on `touch21` |
 | Linear Haptics | Awinic AW8697 (`drivers/aw8697.c`) | Working | Custom mainline `input-ff` driver (`chipid=0x97`, `/dev/input/event0`), vibration verified on `touch21` |
+| Waydroid (Android 13) | `binderfs` + `PSI` + `FUSE` + `OverlayFS` + `nftables` + LineageOS 20 ARM64 | Working | Full Android 13 UI running natively on Wayland (`192.168.240.112`) on `touch22` |
 
 ### Not Yet Supported / Known Limitations
 
