@@ -1,6 +1,6 @@
 # 小米 MIX 4（odin / SM8350）主线 Linux 适配进度
 
-> 更新时间：2026-12-21
+> 更新时间：2026-12-22
 > 目标：**Ubuntu Desktop ARM64（GNOME/Wayland + Mesa freedreno，带屏幕与触摸）**
 > 约束：仅授权格式化/写入 208GB `win` 分区（`/dev/block/sda35`）；不触碰 bootloader/其他分区；修改 `boot_a`/`dtbo_a` 前先备份并保持 TWRP 可恢复；不将序列号、厂商固件/私有镜像提交到公开仓库。
 
@@ -349,10 +349,27 @@
 
 ### 13.1 Waydroid 1.6.3 + LineageOS 20（Android 13 ARM64）真机运行通过
 - **内核配置（`touch22`）**：在 `scripts/odin-bringup.config` 内置 `CONFIG_ANDROID_BINDER_IPC=y`、`CONFIG_ANDROID_BINDERFS=y`、`CONFIG_PSI=y`、`CONFIG_FUSE_FS=y`、`CONFIG_OVERLAY_FS=y`、`CONFIG_VETH=y`、`CONFIG_BRIDGE=y`、`CONFIG_BRIDGE_NETFILTER=y`、`CONFIG_NF_TABLES=y`、`CONFIG_NF_TABLES_INET=y`；补充编译并持久化了 8 个 `nftables` NAT/conntrack 模块（`nf_defrag_ipv4/6`、`nf_conntrack`、`nf_nat`、`nft_chain_nat`、`nft_ct`、`nft_nat`、`nft_masq`）及开机自动加载服务 `/etc/systemd/system/waydroid-mods.service`（`/usr/local/sbin/load-waydroid-mods.sh`）。
-- **网络适配**：将 `/usr/lib/waydroid/data/scripts/waydroid-net.sh` 中 `LXC_USE_NFT` 设为 `true`，`waydroid0` 网桥（`192.168.240.1/24`）及 NAT 正常启动。
-- **安装与实测**：使用 Waydroid `resolute` 源安装 `waydroid 1.6.3` + `python3-gbinder 1.3.1`；从 Mac 端 `aria2c` 下载并校验 LineageOS 20 ARM64（VANILLA system + MAINLINE vendor）镜像后通过局域网导入 `/usr/share/waydroid-extra/images/` 并 `waydroid init -f`。
-- **验证结果**：`waydroid status` 显示 `Session: RUNNING`、`Container: RUNNING`、`IP address: 192.168.240.112`、`Vendor type: MAINLINE`、`Wayland display: wayland-0`；`waydroid shell getprop sys.boot_completed` = `1`、`ro.build.version.release` = `13`；`waydroid show-full-ui` 已在桌面拉起完整 Android 13 界面。
+- **网络适配与路由守护**：将 `/usr/lib/waydroid/data/scripts/waydroid-net.sh` 中 `LXC_USE_NFT` 设为 `true`，`waydroid0` 网桥（`192.168.240.1/24`）及 NAT 正常启动；因 `touch22` 尚未内置 `CONFIG_IP_MULTIPLE_TABLES`，新增持久化服务 `/etc/systemd/system/waydroid-route-guard.service` 自动补齐容器默认路由并设置 DNS（同时已在 `scripts/odin-bringup.config` 追加 `CONFIG_IP_ADVANCED_ROUTER=y`、`CONFIG_IP_MULTIPLE_TABLES=y`、`CONFIG_IPV6_MULTIPLE_TABLES=y` 供下次内核编译使用）。
+- **安装与实测**：使用 Waydroid `resolute` 源安装 `waydroid 1.6.3` + `python3-gbinder 1.3.1`；从 Mac 端 `aria2c` 下载并校验 LineageOS 20 ARM64（VANILLA system + MAINLINE vendor）镜像后通过局域网导入 `/usr/share/waydroid-extra/images/` 并 `waydroid init -f`；安装官方 **Bilibili HD**（`tv.danmaku.bili`）。
+- **验证结果**：`waydroid status` 显示 `Session: RUNNING`、`Container: RUNNING`、`IP address: 192.168.240.112`、`Vendor type: MAINLINE`、`Wayland display: wayland-0`；`sys.boot_completed=1`（Android 13）；用户实测 Bilibili HD 联网、画面与外放全部正常。
 
-### 13.2 SLPI 传感器中枢（libssc / hexagonrpcd）阶段记录
-- 已在设备原机编译安装 `libssc 0.4.3` 与开启 `-Dssc-support=enabled` 的 `iio-sensor-proxy 3.9`，安装 `hexagonrpcd 0.4.0`，并从只读 vendor/persist/dsp_a 提取了传感器配置、校准注册表与 `sdsp` 库。
-- 当前阻塞：`hexagonrpcd 0.4.0` 在 SM8350 SLPI 读取目录 FastRPC 时报 `Could not read from directory: Function not implemented`，导致 SLPI 传感器注册表暂未加载（待后续升级带 `opendir/readdir` RPC 支持的 `hexagonrpcd`）。
+### 13.2 PipeWire 外放 S16LE 修复与后台更新清理
+- **PipeWire 外放无声修复**：定位 PipeWire 默认将 `hw:0,0` 协商为 `S24_LE`，而 TERT_MI2S + CS35L41 仅在 `S16_LE` 下正常出声。新增 `/etc/wireplumber/wireplumber.conf.d/51-odin-s16.conf` 强制 `~alsa_output.*` 使用 `S16LE` / `48000 Hz`，并加固 `/usr/share/alsa/ucm2/Qualcomm/sm8250/MIX4-HiFi.conf` 默认播放路由与音量（780/14）。用户实测音频恢复正常。
+- **后台自动更新禁用**：屏蔽 `unattended-upgrades`、`apt-daily*`、`update-notifier-*` 并关闭 `/etc/apt/apt.conf.d/20auto-upgrades`，消除后台自动更新导致的 170% CPU 发热占用，同时保留手动 `apt` 正常安装软件包。
+
+### 13.3 SLPI 传感器中枢（加速度计 / 光线 / 指南针）真机打通
+- **软件栈**：设备端原机编译安装 `libssc 0.4.3`、`iio-sensor-proxy 3.9`（开启 `-Dssc-support=enabled`）与 `hexagonrpc 0.5.0`（支持 `opendir/readdir` RPC，并在 `rpcd_builder.c` 补丁暴露 `/mnt/vendor/persist/sensors/registry/sns_reg_version`），从只读 vendor/persist/dsp_a 提取传感器配置、校准注册表与 `sdsp` 库至 `/usr/share/qcom/sm8350/Xiaomi/odin/`。
+- **持久化配置**：
+  - `/etc/systemd/system/hexagonrpcd.service.d/override.conf`（`After=qcom-dsp.service`，`-f /dev/fastrpc-sdsp -d sdsp -s -R /usr/share/qcom/sm8350/Xiaomi/odin`）
+  - `/etc/udev/rules.d/81-odin-ssc-sensors.rules`（在 `fastrpc-sdsp*` 上启用 `ssc-accel ssc-light ssc-compass`）
+  - `/etc/systemd/system/iio-sensor-proxy.service.d/override.conf`（等待 `hexagonrpcd` 就绪后启动）
+- **真机验证**：
+  - `ssccli --sensor=accelerometer`：`X=8.06 Y=-0.13 Z=5.80 m/s²`（合加速度 9.92 m/s²，真实重力）
+  - `ssccli --sensor=light`：`50.000000 Lux`
+  - `ssccli --sensor=compass`：`71.5°`
+  - `monitor-sensor`（`iio-sensor-proxy` D-Bus）：同时上报 **Accelerometer、Ambient Light（46 lux）与 Compass（73.3°）**，已接入 GNOME 自动旋转/自动亮度接口。
+
+### 13.4 GNSS 与剩余未适配项确认
+- **GNSS / GPS**：QRTR `Location service (16)` 在线且 `qmicli --loc-get-operation-mode` 返回 `standalone`，但 ModemManager / `QMI_LOC_START` 启动定位引擎返回 `QMI protocol error (46): GeneralError`（SM8350 MPSS 需高通私有 XTRA/loc 初始化流程）。
+- **无线充 / 120W 私有快充**：标准 USB-C 充放电与电量上报（`qcom_battmgr`）正常；小米私有 120W 电荷泵与 50W 无线充由 ADSP 私有协议控制，无主线驱动。
+- **其他受限项**：前后摄像头（主线 `camss` 尚不支持 SM8350）、屏下光学指纹（Goodix 私有 TEE）、NXP SR100 UWB（无主线驱动）、VoLTE/IMS 通话与短信（缺少运营商 IMS 协议栈）、KVM 硬件虚拟化（ABL 以 EL1 启动内核）。

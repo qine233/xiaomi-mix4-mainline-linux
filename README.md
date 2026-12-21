@@ -20,7 +20,7 @@ Mainline **Linux 7.3.10 + Ubuntu 26.04.1 ARM64 (GNOME)** bring-up for **Xiaomi M
 | GPU (3D) | Adreno 660 (Mesa 26.0.8 Turnip Vulkan 1.3 / Freedreno GL 4.6) | Working | Added `gpu_busy_percent`, `mem_info_vram_*`, `adreno` hwmon (temp + freq) |
 | Video Decode / Encode | Qualcomm Iris VPU (`qcom-iris`, `/dev/video0`, `/dev/video1`) | Working | Verified H.264 / HEVC / VP9 hardware decode via FFmpeg & GStreamer |
 | Touchscreen | FocalTech SPI (`odin-fts-spi`) | Working | Custom mainline SPI driver, GNOME touch works |
-| Audio (Playback & Mic) | ADSP + LPASS + CS35L41 dual amp + WCD938x + PipeWire UCM2 | Working | Speaker playback & microphone capture verified |
+| Audio (Playback & Mic) | ADSP + LPASS + CS35L41 dual amp + WCD938x + PipeWire UCM2 | Working | Speaker playback (`S16LE` via WirePlumber rule) & microphone capture verified |
 | Wi-Fi | Qualcomm WCN6855 (`ath11k_pci`) | Working | `wlp1s0` auto-load, scan & connect |
 | Bluetooth | Qualcomm WCN6855 (`hci_qca`) | Working | `hci0` UP RUNNING |
 | Cellular 4G/5G Data | MPSS + IPA (SPI 654 fix) + QMAP (`qmapmux0.0`) + ModemManager | Working | Auto SIM provisioning (`qcom-sim-provision.py`), 4G/5G data verified |
@@ -33,7 +33,8 @@ Mainline **Linux 7.3.10 + Ubuntu 26.04.1 ARM64 (GNOME)** bring-up for **Xiaomi M
 | Camera PMIC | Qualcomm PM8008 (`qcom-pm8008`) | Working | 7 LDO regulators registered |
 | IR Blaster | SPI IR LED (`ir-spi`) | Working | `/dev/lirc0` (`/sys/class/rc/rc0`), 38 kHz raw TX verified on `touch21` |
 | Linear Haptics | Awinic AW8697 (`drivers/aw8697.c`) | Working | Custom mainline `input-ff` driver (`chipid=0x97`, `/dev/input/event0`), vibration verified on `touch21` |
-| Waydroid (Android 13) | `binderfs` + `PSI` + `FUSE` + `OverlayFS` + `nftables` + LineageOS 20 ARM64 | Working | Full Android 13 UI running natively on Wayland (`192.168.240.112`) on `touch22` |
+| SLPI Sensors (Accel / ALS / Compass) | `hexagonrpcd 0.5.0` + `libssc 0.4.3` + `iio-sensor-proxy 3.9` | Working | Accelerometer, ambient light, and compass verified via `ssccli` & `monitor-sensor` |
+| Waydroid (Android 13) | `binderfs` + `PSI` + `FUSE` + `OverlayFS` + `nftables` + LineageOS 20 ARM64 | Working | Full Android 13 UI, networking (`waydroid-route-guard`), audio & Bilibili HD verified on `touch22` |
 
 ### Not Yet Supported / Known Limitations
 
@@ -41,7 +42,7 @@ Mainline **Linux 7.3.10 + Ubuntu 26.04.1 ARM64 (GNOME)** bring-up for **Xiaomi M
 | --- | --- |
 | Cameras (Front UDC + Rear Triple) | `qcom,cam-sensor` / OIS / actuator; mainline `camss` lacks SM8350 support |
 | In-Display Fingerprint | Goodix optical sensor (`goodix,fingerprint`), proprietary TEE protocol |
-| Sensors Userspace Bridge | SLPI & QRTR SSC service are running, but Ubuntu `iio-sensor-proxy` lacks `libssc` support for auto-rotation / ALS |
+| GNSS / GPS | QRTR Location service (`16`) responds `standalone`, but `QMI_LOC_START` returns `GeneralError (46)` (needs Qualcomm XTRA/loc init) |
 | UWB | NXP SR100 (`nxp,sr100`), no mainline driver |
 | VoLTE / IMS Voice & IMS SMS | Carrier LTE/5G data works, but China Unicom LTE is PS-only (`CS: detached`); Linux ModemManager lacks carrier IMS stack |
 | Wireless / 120W Proprietary Fast Charge | Standard USB-C charging works; Xiaomi proprietary fast/wireless charge protocols not adapted |

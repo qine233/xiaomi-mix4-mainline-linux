@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep Waydroid default route active
+After=waydroid-container.service
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=3
+ExecStart=/bin/sh -c 'while true; do if waydroid shell -- ip addr show eth0 2>/dev/null | grep -q 192.168.240.; then waydroid shell -- ip route replace default via 192.168.240.1 dev eth0 2>/dev/null || true; fi; sleep 5; done'
+
+[Install]
+WantedBy=multi-user.target
