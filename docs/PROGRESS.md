@@ -404,3 +404,13 @@
   - `scripts/odin-bringup.config`：内置 `CONFIG_EXFAT_FS=y`、`CONFIG_NTFS3_FS=y`、`CONFIG_USB_RTL8152=y`、`CONFIG_USB_ACM=y`、`CONFIG_HID_MULTITOUCH=y`（连同原有 `USB_STORAGE`/`VFAT`/`USB_HID`/`SND_USB_AUDIO`）。
 - **真机验证**：`touch26`（`Linux odin 7.3.10 #48`）注册 `/sys/class/usb_role/a600000.usb-role-switch`（接入电脑时为 `device`，USB 串口正常，120Hz 冷启动直入）。
 - 镜像：`out/odin-ubuntu-touch26-boot.img`（sha256 `0c8fab814d60511261caf5b0b045699ee79433be483edbf79316c318b32fb1a1`）。
+
+### 13.9 休眠与待机功耗调优（2026-12-22）
+- **CPU / WiFi / 存储现状确认**：三簇 CPU 均为 `schedutil` 且正常进入 `cpu-sleep-0-0`（PSCI 掉电深睡）；WiFi `wlp1s0` `Power save: on`；UFS `1d84000.ufshc` runtime PM `auto`。
+- **持久化省电配置**：
+  - `/etc/sysctl.d/99-odin-power.conf`：`vm.dirty_writeback_centisecs=1500`、`vm.dirty_expire_centisecs=3000`、`vm.laptop_mode=5`（降低 UFS 周期唤醒频率）。
+  - `/etc/tmpfiles.d/10-odin-s2idle.conf` + `/etc/systemd/sleep.conf.d/10-odin-s2idle.conf`：开机即锁定 `/sys/power/mem_sleep` 为 `[s2idle]`。
+  - 禁用并屏蔽无用桌面后台服务：`fwupd.service`（此前占 13% CPU）、`fwupd-refresh.timer`、`cups*`、`apport`、`whoopsie`、`kerneloops`。
+  - GNOME 手机化电源策略：2 分钟自动变暗息屏（`idle-delay=120`、`idle-dim=true`）、电池下 5 分钟自动 `s2idle` 休眠（`sleep-inactive-battery-timeout=300`）、插电不休眠、短按电源键休眠/唤醒。
+  - 加固 `serial-getty@ttyGS0`（`Restart=always`，`RestartSec=1`），避免 OTG 拔插后串口失联。
+- **调优后状态**：待机电池温度 29.0°C，`gnome-shell` 空闲占用 ~7%，已 `sync`。
