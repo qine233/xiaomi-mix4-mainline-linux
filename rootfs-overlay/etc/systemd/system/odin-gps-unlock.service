@@ -1,0 +1,13 @@
+[Unit]
+Description=Unlock Qualcomm SM8350 QMI LOC GNSS engine and enable NMEA types
+After=qcom-modem.service qrtr-ns.service
+Before=ModemManager.service gnss-share.service
+Wants=qcom-modem.service qrtr-ns.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'qmicli -p -d qrtr://0 --loc-set-engine-lock=none || true; qmicli -p -d qrtr://0 --loc-set-nmea-types=all || true'
+
+[Install]
+WantedBy=multi-user.target

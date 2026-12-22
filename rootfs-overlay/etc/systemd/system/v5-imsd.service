@@ -1,0 +1,13 @@
+[Unit]
+Description=Xiaomi MIX 4 QMI IMS DCM daemon (QRTR service 770)
+After=qcom-modem.service qrtr-ns.service ModemManager.service
+Wants=qcom-modem.service qrtr-ns.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v5_imsd
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
