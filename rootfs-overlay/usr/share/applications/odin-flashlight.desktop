@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=手电筒
+Name[en]=Flashlight
+Comment=开关小米 MIX 4 后置闪光灯
+Exec=/usr/local/bin/odin-flashlight toggle
+Icon=weather-clear-symbolic
+Terminal=false
+Categories=Utility;

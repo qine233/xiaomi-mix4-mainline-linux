@@ -1,0 +1,26 @@
+#!/bin/sh
+# Toggle or control Xiaomi MIX 4 rear flash LED (/sys/class/leds/white:flash)
+LED="/sys/class/leds/white:flash/brightness"
+ON_VAL=180
+
+[ -w "$LED" ] || exec sudo "$0" "$@"
+
+cur=$(cat "$LED" 2>/dev/null || echo 0)
+case "${1:-toggle}" in
+  on)     val=$ON_VAL ;;
+  off)    val=0 ;;
+  status) echo "$cur"; exit 0 ;;
+  toggle) [ "$cur" -gt 0 ] && val=0 || val=$ON_VAL ;;
+  *)      echo "Usage: $0 [toggle|on|off|status]"; exit 1 ;;
+esac
+
+echo "$val" > "$LED"
+if [ "$val" -gt 0 ]; then
+  msg="手电筒已开启"
+else
+  msg="手电筒已关闭"
+fi
+echo "$msg (brightness=$val)"
+if [ -n "$SUDO_USER" ]; then
+  su - "$SUDO_USER" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus notify-send -i flashlight-symbolic -t 1500 '手电筒' '$msg'" 2>/dev/null || true
+fi

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=QQ音乐
+Name[en]=QQ Music
+Comment=QQ音乐网页独立窗口版 (ARM64)
+Exec=/usr/bin/chromium --app=https://y.qq.com --class=QQMusic
+Icon=multimedia-audio-player
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+StartupWMClass=QQMusic

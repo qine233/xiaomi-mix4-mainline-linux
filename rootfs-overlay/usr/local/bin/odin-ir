@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Simple 38kHz NEC infrared blaster transmitter for Xiaomi MIX 4 (/dev/lirc0)."""
+import array
+import fcntl
+import os
+import sys
+
+LIRC_SET_SEND_CARRIER = 0x40046913
+LIRC_SET_SEND_DUTY_CYCLE = 0x40046915
+
+
+def encode_nec(addr, cmd):
+    # Standard 32-bit NEC frame (addr16 or addr8+~addr8, cmd8+~cmd8)
+    if addr <= 0xFF:
+        b0 = addr & 0xFF
+        b1 = (~addr) & 0xFF
+    else:
+        b0 = (addr >> 8) & 0xFF
+        b1 = addr & 0xFF
+    b2 = cmd & 0xFF
+    b3 = (~cmd) & 0xFF
+    frame = (b3 << 24) | (b2 << 16) | (b1 << 8) | b0
+
+    pulses = [9000, 4500]  # leader pulse/space (us)
+    for i in range(32):
+        pulses.append(562)
+        pulses.append(1687 if (frame >> i) & 1 else 562)
+    pulses.append(562)  # trailing pulse
+    return pulses
+
+
+def main():
+    if len(sys.argv) < 3:
+        print("Usage: odin-ir <addr_hex> <cmd_hex> [carrier_hz]")
+        print("Example: odin-ir 0x00 0x45")
+        sys.exit(1)
+    if os.geteuid() != 0:
+        os.execvp("sudo", ["sudo", sys.argv[0]] + sys.argv[1:])
+
+    addr = int(sys.argv[1], 0)
+    cmd = int(sys.argv[2], 0)
+    carrier = int(sys.argv[3], 0) if len(sys.argv) > 3 else 38000
+
+    pulses = encode_nec(addr, cmd)
+    buf = array.array("I", pulses).tobytes()
+    fd = os.open("/dev/lirc0", os.O_WRONLY)
+    try:
+        fcntl.ioctl(fd, LIRC_SET_SEND_CARRIER, array.array("I", [carrier]))
+        fcntl.ioctl(fd, LIRC_SET_SEND_DUTY_CYCLE, array.array("I", [33]))
+        written = os.write(fd, buf)
+        print(f"IR_NEC_SENT addr=0x{addr:02x} cmd=0x{cmd:02x} carrier={carrier}Hz bytes={written}")
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    main()

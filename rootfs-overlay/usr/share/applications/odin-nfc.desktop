@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NFC 读卡器
+Name[en]=NFC Reader
+Comment=扫描读取 NFC 卡片 UID 与协议
+Exec=sudo /usr/local/bin/odin-nfc-scan
+Icon=network-wireless-symbolic
+Terminal=true
+Categories=Utility;

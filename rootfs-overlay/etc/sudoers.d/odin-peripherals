@@ -1,0 +1,1 @@
+odin ALL=(root) NOPASSWD: /usr/local/bin/odin-flashlight, /usr/local/bin/odin-nfc-scan, /usr/local/bin/odin-ir
