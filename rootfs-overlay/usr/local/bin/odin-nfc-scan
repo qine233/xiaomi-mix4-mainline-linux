@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Odin NFC card reader / tester using Linux NFC Generic Netlink (nfc0)."""
+import argparse
+import os
+import select
+import signal
+import socket
+import struct
+import sys
+
+NETLINK_GENERIC = 16
+GENL_ID_CTRL = 0x10
+CTRL_CMD_GETFAMILY = 3
+CTRL_ATTR_FAMILY_ID = 1
+CTRL_ATTR_FAMILY_NAME = 2
+CTRL_ATTR_MCAST_GROUPS = 7
+CTRL_ATTR_MCAST_GRP_NAME = 1
+CTRL_ATTR_MCAST_GRP_ID = 2
+
+SOL_NETLINK = 270
+NETLINK_ADD_MEMBERSHIP = 1
+
+# include/uapi/linux/nfc.h
+NFC_CMD_GET_DEVICE = 1
+NFC_CMD_DEV_UP = 2
+NFC_CMD_DEV_DOWN = 3
+NFC_CMD_START_POLL = 6
+NFC_CMD_STOP_POLL = 7
+NFC_CMD_GET_TARGET = 8
+NFC_EVENT_TARGETS_FOUND = 9
+
+NFC_ATTR_DEVICE_INDEX = 1
+NFC_ATTR_DEVICE_NAME = 2
+NFC_ATTR_PROTOCOLS = 3
+NFC_ATTR_TARGET_INDEX = 4
+NFC_ATTR_TARGET_SENS_RES = 5
+NFC_ATTR_TARGET_SEL_RES = 6
+NFC_ATTR_TARGET_NFCID1 = 7
+NFC_ATTR_TARGET_SENSB_RES = 8
+NFC_ATTR_TARGET_SENSF_RES = 9
+NFC_ATTR_DEVICE_POWERED = 12
+NFC_ATTR_IM_PROTOCOLS = 13
+
+NLM_F_REQUEST = 1
+NLM_F_ACK = 4
+NLM_F_DUMP = 0x300
+NLMSG_ERROR = 2
+NLMSG_DONE = 3
+
+PROTO_NAMES = {
+    0x01: "JEWEL",
+    0x02: "MIFARE",
+    0x04: "FELICA",
+    0x08: "ISO14443",
+    0x10: "NFC-DEP",
+    0x20: "ISO14443-B",
+    0x40: "ISO15693",
+}
+
+
+def nla(attr_type, data):
+    nla_len = 4 + len(data)
+    pad = (4 - (nla_len % 4)) % 4
+    return struct.pack("HH", nla_len, attr_type) + data + b"\x00" * pad
+
+
+def parse_nlas(buf):
+    out = {}
+    i = 0
+    while i + 4 <= len(buf):
+        nla_len, nla_type = struct.unpack_from("HH", buf, i)
+        if nla_len < 4 or i + nla_len > len(buf):
+            break
+        out[nla_type & 0x3FFF] = buf[i + 4 : i + nla_len]
+        i += (nla_len + 3) & ~3
+    return out
+
+
+def parse_mcast_groups(buf):
+    groups = {}
+    for _, val in parse_nlas(buf).items():
+        g = parse_nlas(val)
+        if CTRL_ATTR_MCAST_GRP_NAME in g and CTRL_ATTR_MCAST_GRP_ID in g:
+            name = g[CTRL_ATTR_MCAST_GRP_NAME].rstrip(b"\x00").decode()
+            gid = struct.unpack("I", g[CTRL_ATTR_MCAST_GRP_ID])[0]
+            groups[name] = gid
+    return groups
+
+
+def proto_str(mask):
+    names = [name for bit, name in PROTO_NAMES.items() if mask & bit]
+    return ",".join(names) if names else hex(mask)
+
+
+class NfcClient:
+    def __init__(self, dev_idx=0):
+        self.dev_idx = dev_idx
+        self.seq = 0
+        self.sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_GENERIC)
+        self.sock.bind((os.getpid(), 0))
+        self.sock.settimeout(5.0)
+        err, msgs = self.req(
+            GENL_ID_CTRL,
+            CTRL_CMD_GETFAMILY,
+            nla(CTRL_ATTR_FAMILY_NAME, b"nfc\x00"),
+            NLM_F_REQUEST | NLM_F_ACK,
+        )
+        if err or not msgs or CTRL_ATTR_FAMILY_ID not in msgs[0]:
+            raise RuntimeError(f"Failed to resolve nfc genl family: err={err}")
+        self.fam = struct.unpack("H", msgs[0][CTRL_ATTR_FAMILY_ID])[0]
+        self.mcast = parse_mcast_groups(msgs[0].get(CTRL_ATTR_MCAST_GROUPS, b""))
+
+    def req(self, fam, cmd, attrs=b"", flags=NLM_F_REQUEST | NLM_F_ACK):
+        self.seq += 1
+        seq = self.seq
+        payload = struct.pack("BBH", cmd, 1, 0) + attrs
+        hdr = struct.pack("IHHII", 16 + len(payload), fam, flags, seq, os.getpid())
+        self.sock.send(hdr + payload)
+        results = []
+        while True:
+            buf = self.sock.recv(65536)
+            off = 0
+            while off + 16 <= len(buf):
+                nl_len, nl_type, nl_flags, nl_seq, nl_pid = struct.unpack_from("IHHII", buf, off)
+                if nl_len < 16 or off + nl_len > len(buf):
+                    break
+                if nl_seq == seq:
+                    if nl_type == NLMSG_ERROR:
+                        err = struct.unpack_from("i", buf, off + 16)[0]
+                        return err, results
+                    if nl_type == NLMSG_DONE:
+                        return 0, results
+                    results.append(parse_nlas(buf[off + 20 : off + nl_len]))
+                    if not (nl_flags & 2):  # NLM_F_MULTI
+                        if not (flags & NLM_F_ACK):
+                            return 0, results
+                off += (nl_len + 3) & ~3
+
+    def dev_attr(self):
+        return nla(NFC_ATTR_DEVICE_INDEX, struct.pack("I", self.dev_idx))
+
+    def get_device(self):
+        err, msgs = self.req(self.fam, NFC_CMD_GET_DEVICE, self.dev_attr(), NLM_F_REQUEST)
+        return err, (msgs[0] if msgs else {})
+
+    def dev_up(self):
+        err, _ = self.req(self.fam, NFC_CMD_DEV_UP, self.dev_attr())
+        return err
+
+    def dev_down(self):
+        err, _ = self.req(self.fam, NFC_CMD_DEV_DOWN, self.dev_attr())
+        return err
+
+    def start_poll(self, protos):
+        err, _ = self.req(
+            self.fam,
+            NFC_CMD_START_POLL,
+            self.dev_attr() + nla(NFC_ATTR_IM_PROTOCOLS, struct.pack("I", protos)),
+        )
+        return err
+
+    def stop_poll(self):
+        err, _ = self.req(self.fam, NFC_CMD_STOP_POLL, self.dev_attr())
+        return err
+
+    def get_targets(self):
+        err, msgs = self.req(
+            self.fam, NFC_CMD_GET_TARGET, self.dev_attr(), NLM_F_REQUEST | NLM_F_DUMP
+        )
+        return err, msgs
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Odin NFC (nfc0) card scanner & hardware tester")
+    ap.add_argument("--check", action="store_true", help="Verify nfc0 power-on and RF polling then exit")
+    ap.add_argument("--dev", type=int, default=0, help="NFC device index (default: 0)")
+    args = ap.parse_args()
+
+    cli = NfcClient(args.dev)
+    err, info = cli.get_device()
+    if err or not info:
+        print(f"ERROR: nfc{args.dev} not found (err={err})")
+        sys.exit(1)
+
+    name = info.get(NFC_ATTR_DEVICE_NAME, b"nfc0").rstrip(b"\x00").decode()
+    protos = struct.unpack("I", info[NFC_ATTR_PROTOCOLS])[0] if NFC_ATTR_PROTOCOLS in info else 0x1F
+    powered = info.get(NFC_ATTR_DEVICE_POWERED, b"\x00")[0]
+    print(f"Device: {name} (powered={powered}, protocols={proto_str(protos)})")
+
+    if not powered:
+        err = cli.dev_up()
+        if err and err != -114:  # EALREADY
+            print(f"ERROR: DEV_UP failed: {os.strerror(-err)}")
+            sys.exit(1)
+
+    err = cli.start_poll(protos)
+    if err:
+        print(f"ERROR: START_POLL failed: {os.strerror(-err)}")
+        cli.dev_down()
+        sys.exit(1)
+
+    if args.check:
+        print("NFC_CHECK_OK: NCI initialized and RF polling active")
+        cli.stop_poll()
+        cli.dev_down()
+        return
+
+    if "events" in cli.mcast:
+        cli.sock.setsockopt(SOL_NETLINK, NETLINK_ADD_MEMBERSHIP, cli.mcast["events"])
+
+    running = True
+
+    def on_sig(_sig, _frame):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGINT, on_sig)
+    signal.signal(signal.SIGTERM, on_sig)
+
+    print("NFC polling active — tap a card/tag to the back of the phone (Ctrl-C to exit)...")
+    try:
+        while running:
+            r, _, _ = select.select([cli.sock], [], [], 0.5)
+            if not r:
+                continue
+            buf = cli.sock.recv(65536)
+            off = 0
+            while off + 16 <= len(buf):
+                nl_len, nl_type, _, _, _ = struct.unpack_from("IHHII", buf, off)
+                if nl_len < 20 or off + nl_len > len(buf):
+                    break
+                if nl_type == cli.fam:
+                    cmd = buf[off + 16]
+                    if cmd == NFC_EVENT_TARGETS_FOUND:
+                        _, targets = cli.get_targets()
+                        for t in targets:
+                            idx = struct.unpack("I", t[NFC_ATTR_TARGET_INDEX])[0] if NFC_ATTR_TARGET_INDEX in t else 0
+                            tp = struct.unpack("I", t[NFC_ATTR_PROTOCOLS])[0] if NFC_ATTR_PROTOCOLS in t else 0
+                            uid = t.get(NFC_ATTR_TARGET_NFCID1, b"").hex(":").upper()
+                            atqa = t.get(NFC_ATTR_TARGET_SENS_RES, b"").hex().upper()
+                            sak = t.get(NFC_ATTR_TARGET_SEL_RES, b"").hex().upper()
+                            print(f"[CARD] target={idx} proto={proto_str(tp)} UID={uid or 'N/A'} ATQA={atqa or '-'} SAK={sak or '-'}")
+                        cli.start_poll(protos)
+                off += (nl_len + 3) & ~3
+    finally:
+        cli.stop_poll()
+        cli.dev_down()
+        print("NFC stopped.")
+
+
+if __name__ == "__main__":
+    main()
