@@ -396,3 +396,11 @@
   - 在 `k8_send_init_cmds()` 中按当前 CRTC `adjusted_mode` 动态写入对应刷新率寄存器（120Hz：`bf=0x03, 2f=0x03`；90Hz：`bf=0x05, 2f=0x02`；60Hz：`bf=0x02, 2f=0x01`）。
 - **真机验证**：`touch25`（`Linux odin 7.3.10 #47`）冷启动与热切换 60Hz ↔ 120Hz 均零 DPU/frame timeout 错误；GNOME Mutter `GetCurrentState` 列出 `1080x2400@120.000`（`is-current`/`is-preferred`）、`90.000`、`60.000`，并在 `monitors.xml` 持久化默认 120Hz。
 - 镜像：`out/odin-ubuntu-touch25-boot.img`（sha256 `bf349f35f19a12244db49905ffb3d110902b411372e982e7649d8aecf581af78`）。
+
+### 13.8 `touch26`：Type-C OTG 主机模式与外设驱动（2026-12-22）
+- **原厂硬件核查**：`dtbo_entry17.dts` 中 `sde_dp`、`usb_qmp_dp_phy`、`usb_qmp_phy` 均为 `disabled`，`usb0` `maximum-speed = "high-speed"`，确认小米 MIX 4 物理仅引出 USB 2.0，不支持 USB 3.0 与 Type-C 有线 DP Alt Mode 视频输出。
+- **DTS & 内核改动**：
+  - `sm8350-xiaomi-odin.dts`：`&usb_1_dwc3` 启用 `dr_mode = "otg"`、`usb-role-switch`、`role-switch-default-mode = "peripheral"`，恢复 `&usb_1_dwc3_hs` 指向 `&pmic_glink_hs_in`（同时消除 dtc 非双向端点警告）。
+  - `scripts/odin-bringup.config`：内置 `CONFIG_EXFAT_FS=y`、`CONFIG_NTFS3_FS=y`、`CONFIG_USB_RTL8152=y`、`CONFIG_USB_ACM=y`、`CONFIG_HID_MULTITOUCH=y`（连同原有 `USB_STORAGE`/`VFAT`/`USB_HID`/`SND_USB_AUDIO`）。
+- **真机验证**：`touch26`（`Linux odin 7.3.10 #48`）注册 `/sys/class/usb_role/a600000.usb-role-switch`（接入电脑时为 `device`，USB 串口正常，120Hz 冷启动直入）。
+- 镜像：`out/odin-ubuntu-touch26-boot.img`（sha256 `0c8fab814d60511261caf5b0b045699ee79433be483edbf79316c318b32fb1a1`）。

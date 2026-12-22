@@ -2034,14 +2034,16 @@
 };
 
 &usb_1_dwc3 {
-	dr_mode = "peripheral";
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
 	maximum-speed = "high-speed";
 	phys = <&usb_1_hsphy>;
 	phy-names = "usb2-phy";
 };
 
 &usb_1_dwc3_hs {
-	/delete-property/ remote-endpoint;
+	remote-endpoint = <&pmic_glink_hs_in>;
 };
 
 &usb_1_dwc3_ss {
