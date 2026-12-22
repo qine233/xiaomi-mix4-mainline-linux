@@ -414,3 +414,18 @@
   - GNOME 手机化电源策略：2 分钟自动变暗息屏（`idle-delay=120`、`idle-dim=true`）、电池下 5 分钟自动 `s2idle` 休眠（`sleep-inactive-battery-timeout=300`）、插电不休眠、短按电源键休眠/唤醒。
   - 加固 `serial-getty@ttyGS0`（`Restart=always`，`RestartSec=1`），避免 OTG 拔插后串口失联。
 - **调优后状态**：待机电池温度 29.0°C，`gnome-shell` 空闲占用 ~7%，已 `sync`。
+
+---
+
+## 2026-12-22 — GNSS/GPS Live NMEA, Full IMS Registration (`VoLTE`/`VoNR`) & `ModemManager` IMS SMS Shim (`touch26`)
+
+- **GNSS / GPS (`odin-gps-unlock.service` + `ModemManager` + `gnss-share` + GeoClue)**:
+  - Root-caused `QMI_LOC_START` `GeneralError (46)`: SM8350 MPSS locks the GNSS engine by default until `qmicli -p -d qrtr://0 --loc-set-engine-lock=none` and `--loc-set-nmea-types=all` are applied (and session 0 must not be double-started).
+  - Hardened `odin-gps-unlock.service` with a boot-time retry loop before `ModemManager`/`gnss-share`.
+  - Verified `mmcli -m 0 --location-enable-gps-nmea`, `mmcli -m 0 --location-get`, and `/var/run/gnss-share.sock` streaming live multi-constellation NMEA (`$GPGSV`, `$GLGSV`, `$GAGSV`) with on-demand start/stop.
+- **IMS Full Registration & 5G NR Coexistence**:
+  - Verified QRTR service `770` (QMI IMS DCM) activating IMS PDN on QMAP `mux=2` alongside `ModemManager`'s 5G NR internet bearer (`qmapmux0.0`, `mux=1`, IPv4+IPv6) with zero conflict.
+  - Confirmed full IMS registration (`enabled=1 registration=2 pdn=1 voip=2 rat=1`; `IMSA 0x0021` `VOIP=2`, `VT=2`, `USSD=2`).
+- **`ModemManager` IMS SMS Preload Shim (`scripts/odin_ims_sms_shim.c`)**:
+  - Built `/usr/local/lib/libodin-ims-sms.so` (loaded via `ModemManager.service.d/10-odin-ims-sms.conf`) to dynamically query `QMI_WMS 0x0048` (`GET_TRANSPORT_LAYER_INFO`) over QRTR and automatically set `sms_on_ims = 1` (TLV `0x13`) on `qmi_client_wms_raw_send` and `qmi_client_wms_send_ack` whenever SMS-over-IMS is registered.
+  - Diagnosed China Unicom PS-only SMS limitation: without 2G/3G coverage, `SMS-over-IMS` requires the carrier `VoLTE-CU` MBN (`SMSoIP_UsagePolicy`); verified chunked `QMI_PDC 0x0026` loading into an isolated local EFS copy (`Status: Pending`), while `Pending -> Active` commit requires carrier `mcfg_refresh`. Restored read-only `rmtfs -r -P -s` for clean next boot.

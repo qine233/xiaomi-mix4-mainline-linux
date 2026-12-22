@@ -7,7 +7,7 @@ Wants=qcom-modem.service qrtr-ns.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c 'qmicli -p -d qrtr://0 --loc-set-engine-lock=none || true; qmicli -p -d qrtr://0 --loc-set-nmea-types=all || true'
+ExecStart=/bin/sh -c "for i in 1 2 3 4 5 6; do qmicli -p -d qrtr://0 --loc-set-engine-lock=none && break; sleep 2; done; qmicli -p -d qrtr://0 --loc-set-nmea-types=all || true"
 
 [Install]
 WantedBy=multi-user.target
