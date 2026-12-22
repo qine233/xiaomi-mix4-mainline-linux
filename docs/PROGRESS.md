@@ -389,3 +389,10 @@
 - **休眠**：新增 `/etc/systemd/sleep.conf.d/10-odin-s2idle.conf`（`MemorySleepMode=s2idle`）；`rtcwake -m mem` 实测 s2idle 进入并恢复正常，恢复后 GDM、hexagonrpcd、ModemManager、WiFi、5G 均正常。
 - **自动旋转**：修补 `iio-sensor-proxy 3.9` 竞态（GNOME 在 SSC 加速度计异步初始化完成前 Claim，导致从未开启轮询），并在 `81-odin-ssc-sensors.rules` 设置 `ACCEL_MOUNT_MATRIX="-1, 0, 0; 0, -1, 0; 0, 0, 1"`（Android 坐标系 → iio-sensor-proxy 坐标系），方向已校正。
 - 镜像：`out/odin-ubuntu-touch24-boot.img`（sha256 `fc9f3919250c8f027e0cad83ebc3251786b3eea6541293956df8f6ebc1ea768f`）。
+
+### 13.7 `touch25`：120Hz / 90Hz / 60Hz 多档刷新率实装（2026-12-22）
+- **驱动改动（`drivers/gpu/drm/panel/panel-xiaomi-k8.c`）**：
+  - 按原厂 `qcom,mdss_dsi_k8_42_02_0a_dsc_cmd` 的 `timing@2`（120Hz，`vtotal=3554`，`clock=490452 kHz`）、`timing@1`（90Hz，`vtotal=4738`，`clock=490383 kHz`）、`timing@0`（60Hz，`vtotal=7106`，`clock=490314 kHz`）添加三档模式，默认优选 **120Hz**；三档共享同一 1.1GHz DSI 时钟与 1080×12 DSC 参数。
+  - 在 `k8_send_init_cmds()` 中按当前 CRTC `adjusted_mode` 动态写入对应刷新率寄存器（120Hz：`bf=0x03, 2f=0x03`；90Hz：`bf=0x05, 2f=0x02`；60Hz：`bf=0x02, 2f=0x01`）。
+- **真机验证**：`touch25`（`Linux odin 7.3.10 #47`）冷启动与热切换 60Hz ↔ 120Hz 均零 DPU/frame timeout 错误；GNOME Mutter `GetCurrentState` 列出 `1080x2400@120.000`（`is-current`/`is-preferred`）、`90.000`、`60.000`，并在 `monitors.xml` 持久化默认 120Hz。
+- 镜像：`out/odin-ubuntu-touch25-boot.img`（sha256 `bf349f35f19a12244db49905ffb3d110902b411372e982e7649d8aecf581af78`）。

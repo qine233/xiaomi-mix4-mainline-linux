@@ -16,6 +16,7 @@
 
 #include <drm/display/drm_dsc.h>
 #include <drm/display/drm_dsc_helper.h>
+#include <drm/drm_crtc.h>
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
@@ -36,6 +37,7 @@ struct k8_dsi_cmd {
 struct k8_panel {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
+	struct drm_connector *connector;
 	struct regulator_bulk_data supplies[K8_NUM_SUPPLIES];
 	struct gpio_desc *reset_gpio;
 	struct backlight_device *backlight;
@@ -112,19 +114,65 @@ static int k8_dcs_long_write(struct mipi_dsi_device *dsi, const u8 *data, size_t
 	return ret < 0 ? ret : 0;
 }
 
+static unsigned int k8_get_target_vrefresh(struct k8_panel *ctx)
+{
+	struct drm_connector *conn = ctx->connector;
+	unsigned int vrefresh = 120;
+
+	if (conn && conn->state && conn->state->crtc &&
+	    conn->state->crtc->state) {
+		unsigned int r = drm_mode_vrefresh(&conn->state->crtc->state->adjusted_mode);
+
+		if (r == 60 || r == 90 || r == 120)
+			vrefresh = r;
+	}
+	return vrefresh;
+}
+
 static int k8_send_init_cmds(struct k8_panel *ctx)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
+	unsigned int vrefresh = k8_get_target_vrefresh(ctx);
+	u8 bf_val = 0x03;	/* 120 Hz default (timing@2) */
+	u8 f2_val = 0x03;
 	size_t i;
 	int ret;
 
+	if (vrefresh == 60) {
+		bf_val = 0x02;
+		f2_val = 0x01;
+	} else if (vrefresh == 90) {
+		bf_val = 0x05;
+		f2_val = 0x02;
+	}
+
+	dev_info(&dsi->dev, "init: target refresh=%u Hz (bf=0x%02x, 2f=0x%02x)\n",
+		 vrefresh, bf_val, f2_val);
+
 	for (i = 0; i < ARRAY_SIZE(k8_init_cmds); i++) {
 		const struct k8_dsi_cmd *cmd = &k8_init_cmds[i];
+		u8 buf[2];
+		const u8 *tx = cmd->data;
 
-		ret = k8_dcs_long_write(dsi, cmd->data, cmd->len);
+		/*
+		 * Vendor on-commands for 60/90/120 Hz are byte-identical
+		 * except for cmds 12 (0xbf) and 13 (0x2f) selecting the
+		 * panel refresh rate.
+		 */
+		if (i == 12 && cmd->len == 2 && cmd->data[0] == 0xbf) {
+			buf[0] = 0xbf;
+			buf[1] = bf_val;
+			tx = buf;
+		} else if (i == 13 && cmd->len == 2 && cmd->data[0] == 0x2f) {
+			buf[0] = 0x2f;
+			buf[1] = f2_val;
+			tx = buf;
+		}
+
+		ret = k8_dcs_long_write(dsi, tx, cmd->len);
 		if (ret) {
 			dev_err(&dsi->dev, "init cmd %zu (0x%02x) failed: %d\n",
-				i, cmd->data[0], ret);
+				i, tx[0], ret);
 			return ret;
 		}
 		if (cmd->wait_ms)
@@ -248,32 +296,81 @@ static int k8_unprepare(struct drm_panel *panel)
 }
 
 /*
- * Timing@0 (60 Hz): 1150 x 7106 total, 1080x2400 active, 490.314 MHz pixel
- * clock.  Vendor panel-clockrate is 1.1 GHz DSI; with 10 bpc DSC -> 8 bpp
- * and RGB101010 input, mainline computes ~1.14 Gbps per lane.
+ * Vendor timings for qcom,mdss_dsi_k8_42_02_0a_dsc_cmd:
+ *   timing@2 (120 Hz): 1150 x 3554, clock 490452 kHz (preferred)
+ *   timing@1 ( 90 Hz): 1150 x 4738, clock 490383 kHz
+ *   timing@0 ( 60 Hz): 1150 x 7106, clock 490314 kHz
+ * All three share the same 1.1 GHz DSI clock rate and 1080x12 DSC config.
  */
-static const struct drm_display_mode k8_mode = {
-	.clock = 490314,
-	.hdisplay = 1080,
-	.hsync_start = 1080 + 40,
-	.hsync_end = 1080 + 40 + 10,
-	.htotal = 1080 + 40 + 10 + 20,
-	.vdisplay = 2400,
-	.vsync_start = 2400 + 2704,
-	.vsync_end = 2400 + 2704 + 2,
-	.vtotal = 2400 + 2704 + 2 + 2000,
-	.width_mm = 695,
-	.height_mm = 1545,
-	.type = DRM_MODE_TYPE_DRIVER,
+static const struct drm_display_mode k8_modes[] = {
+	{ /* 120 Hz (timing@2) */
+		.clock = 490452,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 40,
+		.hsync_end = 1080 + 40 + 10,
+		.htotal = 1080 + 40 + 10 + 20,
+		.vdisplay = 2400,
+		.vsync_start = 2400 + 652,
+		.vsync_end = 2400 + 652 + 2,
+		.vtotal = 2400 + 652 + 2 + 500,
+		.width_mm = 695,
+		.height_mm = 1545,
+		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+	},
+	{ /* 90 Hz (timing@1) */
+		.clock = 490383,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 40,
+		.hsync_end = 1080 + 40 + 10,
+		.htotal = 1080 + 40 + 10 + 20,
+		.vdisplay = 2400,
+		.vsync_start = 2400 + 1336,
+		.vsync_end = 2400 + 1336 + 2,
+		.vtotal = 2400 + 1336 + 2 + 1000,
+		.width_mm = 695,
+		.height_mm = 1545,
+		.type = DRM_MODE_TYPE_DRIVER,
+	},
+	{ /* 60 Hz (timing@0) */
+		.clock = 490314,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 40,
+		.hsync_end = 1080 + 40 + 10,
+		.htotal = 1080 + 40 + 10 + 20,
+		.vdisplay = 2400,
+		.vsync_start = 2400 + 2704,
+		.vsync_end = 2400 + 2704 + 2,
+		.vtotal = 2400 + 2704 + 2 + 2000,
+		.width_mm = 695,
+		.height_mm = 1545,
+		.type = DRM_MODE_TYPE_DRIVER,
+	},
 };
 
 static int k8_get_modes(struct drm_panel *panel,
 			struct drm_connector *connector)
 {
-	int ret;
+	struct k8_panel *ctx = to_k8_panel(panel);
+	int count = 0;
+	size_t i;
 
-	ret = drm_connector_helper_get_modes_fixed(connector, &k8_mode);
-	return ret < 0 ? ret : 1;
+	ctx->connector = connector;
+
+	for (i = 0; i < ARRAY_SIZE(k8_modes); i++) {
+		struct drm_display_mode *mode;
+
+		mode = drm_mode_duplicate(connector->dev, &k8_modes[i]);
+		if (!mode)
+			return -ENOMEM;
+
+		drm_mode_set_name(mode);
+		drm_mode_probed_add(connector, mode);
+		count++;
+	}
+
+	connector->display_info.width_mm = k8_modes[0].width_mm;
+	connector->display_info.height_mm = k8_modes[0].height_mm;
+	return count;
 }
 
 static const struct drm_panel_funcs k8_panel_funcs = {
@@ -357,7 +454,7 @@ static int k8_probe(struct mipi_dsi_device *dsi)
 	dsi->mode_flags = MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
 	ctx->panel.prepare_prev_first = true;
 	dev_info(dev, "probe: K8 panel %ux%u DSC slice %ux%u count=%u bpc=%u bpp=%u\n",
-		 k8_mode.hdisplay, k8_mode.vdisplay, dsc->slice_width,
+		 k8_modes[0].hdisplay, k8_modes[0].vdisplay, dsc->slice_width,
 		 dsc->slice_height, dsc->slice_count, dsc->bits_per_component,
 		 dsc->bits_per_pixel >> 4);
 
